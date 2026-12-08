@@ -37,6 +37,53 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sicepat.hrmonitor.data.SiteBridge
 
+/** Rapikan halaman website untuk layar HP: sembunyikan menu samping & header, form layar penuh. */
+private const val MOBILE_CSS_JS = """
+(function(){
+  if (document.getElementById('hr-mobile-css')) return;
+  var css = `
+    .ant-layout-sider, .ant-layout-header, .ant-layout > header, .ant-breadcrumb { display: none !important; }
+    .ant-layout { margin-left: 0 !important; padding-left: 0 !important; }
+    .ant-layout-content, main { margin: 0 !important; padding: 8px !important; }
+    .ant-modal { width: 100vw !important; max-width: 100vw !important; top: 0 !important; margin: 0 !important; padding-bottom: 0 !important; }
+    .ant-modal-content { min-height: 100vh; border-radius: 0 !important; }
+    .ant-modal-body { padding: 12px !important; }
+    .ant-drawer-content-wrapper { width: 100vw !important; }
+    .ant-form .ant-row { flex-wrap: wrap !important; }
+    .ant-form .ant-col, .ant-form-item-label, .ant-form-item-control { flex: 0 0 100% !important; max-width: 100% !important; }
+    .ant-form-item-label { text-align: left !important; }
+    .ant-picker, .ant-select, .ant-input-number { width: 100% !important; }
+    .ant-table-wrapper { overflow-x: auto; }
+  `;
+  var st = document.createElement('style'); st.id = 'hr-mobile-css'; st.textContent = css;
+  (document.head || document.documentElement).appendChild(st);
+})();
+"""
+
+/** Klik tombol "Tambah" sekali supaya form input karyawan langsung terbuka. */
+private const val AUTO_TAMBAH_JS = """
+(function(){
+  if (window.__hrAutoTambah) return; window.__hrAutoTambah = 1;
+  var tries = 0;
+  var t = setInterval(function(){
+    tries++;
+    var btn = Array.prototype.slice.call(document.querySelectorAll('button'))
+      .find(function(b){ return /^\s*Tambah\s*$/i.test(b.innerText || ''); });
+    if (btn && !btn.disabled) { clearInterval(t); btn.click(); return; }
+    if (tries > 40) {
+      clearInterval(t);
+      if (btn && btn.disabled && !document.getElementById('hr-note')) {
+        var n = document.createElement('div'); n.id = 'hr-note';
+        n.textContent = 'Tombol Tambah tidak aktif: kuota karyawan FPTK ini mungkin sudah terpenuhi atau FPTK belum bisa di-input.';
+        n.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#FEF3C7;color:#78350F;padding:12px;border-radius:10px;font:14px sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2)';
+        document.body.appendChild(n);
+        setTimeout(function(){ n.remove(); }, 8000);
+      }
+    }
+  }, 250);
+})();
+"""
+
 /**
  * Halaman resmi SiCepat di dalam aplikasi. Hanya dipakai untuk:
  *  - Login SSO (password diketik di halaman resmi, tidak disimpan aplikasi)
@@ -47,6 +94,7 @@ import com.sicepat.hrmonitor.data.SiteBridge
 fun OfficialPage(
     url: String,
     note: String? = null,
+    mobileForm: Boolean = false, // rapikan untuk HP + buka form Tambah otomatis
     onUrl: (String) -> Boolean = { false }, // kembalikan true untuk menutup
     onClose: () -> Unit,
 ) {
@@ -123,6 +171,12 @@ fun OfficialPage(
                         }
                         override fun onPageFinished(view: WebView, u: String) {
                             CookieManager.getInstance().flush()
+                            if (mobileForm && Uri.parse(u).host == "hr-external.sicepat.com") {
+                                view.evaluateJavascript(MOBILE_CSS_JS, null)
+                                if (Uri.parse(u).path.orEmpty().startsWith("/fptk/input-employees")) {
+                                    view.evaluateJavascript(AUTO_TAMBAH_JS, null)
+                                }
+                            }
                         }
                     }
                     webChromeClient = object : WebChromeClient() {

@@ -164,7 +164,8 @@ fun App(vm: HrViewModel) {
                             val id = e.arguments?.getString("fptk").orEmpty()
                             OfficialPage(
                                 url = "${SiteBridge.BASE}/fptk/input-employees/$id",
-                                note = "Form resmi SiCepat untuk FPTK $id. Setelah KIRIM, tekan kembali lalu muat ulang data.",
+                                note = "FPTK $id · isi form lalu simpan, kemudian tekan KIRIM di bawah daftar. Tekan ← untuk kembali.",
+                                mobileForm = true,
                                 onClose = {
                                     nav.popBackStack()
                                     vm.refresh("fptk")
