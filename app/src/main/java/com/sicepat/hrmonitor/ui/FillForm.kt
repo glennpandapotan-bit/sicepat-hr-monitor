@@ -164,6 +164,8 @@ private fun uploadJs(label: String, name: String, mime: String, b64: String) = "
   var fi;
   if (label === '__KTP__') fi = items.find(function(f){ return /ktp/i.test(lab(f)) || /ktp/i.test(f.innerText || ''); }) || items.find(function(f){ return !lab(f); });
   else fi = items.find(function(f){ return lab(f) === label.toLowerCase(); });
+  // cadangan: label sedikit berbeda (mis. "Surat Pernyataan SIM" tanpa huruf besar / ada spasi ganda)
+  if (!fi) fi = items.find(function(f){ return lab(f).replace(/\s+/g, ' ').indexOf(label.toLowerCase()) >= 0; });
   var input = fi && fi.querySelector('input[type=file]');
   if (!input) return JSON.stringify({ok: false, error: 'kolom unggah tidak ada'});
   try {
@@ -179,7 +181,7 @@ private fun uploadJs(label: String, name: String, mime: String, b64: String) = "
 """
 
 private val DOC_NAMES = mapOf("__KTP__" to "KTP", "KARTU KELUARGA" to "Kartu Keluarga", "BUKU TABUNGAN" to "Buku Tabungan",
-    "SIM" to "SIM", "IJAZAH" to "Ijazah")
+    "SIM" to "SIM", "IJAZAH" to "Ijazah", "SURAT PERNYATAAN SIM" to "Surat Pernyataan SIM")
 
 private suspend fun WebView.evalJs(js: String): String =
     kotlinx.coroutines.suspendCancellableCoroutine { c -> evaluateJavascript(js) { c.resume(it ?: "") { } } }
@@ -307,10 +309,10 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
                     InfoRow("Alamat (KTP)", k.address)
                     InfoRow("Telepon", k.phone)
                     InfoRow("SIM", if (k.hasSim) listOf(k.simTypeRaw, k.simNo, k.simExp).filter { it.isNotBlank() }.joinToString(" · ")
-                        else "Tidak Punya (lampiran SIM diisi foto KTP)")
+                        else "Tidak Punya (Surat Pernyataan SIM diisi foto KTP)")
                     InfoRow("Bank", "${k.bankRaw} · ${k.bankAccount} · a.n. ${k.bankOwner}")
                     Spacer(Modifier.height(12.dp))
-                    val docs = k.documents.map { (l, f) -> (DOC_NAMES[l] ?: l) + if (l == "SIM" && f == "Foto KTP") " (pakai foto KTP)" else "" }
+                    val docs = k.documents.map { (l, f) -> (DOC_NAMES[l] ?: l) + if (f == "Foto KTP" && l != "__KTP__") " (pakai foto KTP)" else "" }
                     Text(
                         if (docs.isEmpty()) "Tidak ada foto dokumen di Form Respon — unggah manual di form."
                         else "Foto yang ikut diunggah: ${docs.joinToString(", ")}",
@@ -342,7 +344,7 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
         }
         val report = mutableListOf<String>()
         k.documents.forEachIndexed { i, (label, field) ->
-            val nice = (DOC_NAMES[label] ?: label) + if (label == "SIM" && field == "Foto KTP") " (foto KTP)" else ""
+            val nice = (DOC_NAMES[label] ?: label) + if (field == "Foto KTP" && label != "__KTP__") " (foto KTP)" else ""
             progress = "Mengunggah $nice (${i + 1}/${k.documents.size})…"
             try {
                 val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

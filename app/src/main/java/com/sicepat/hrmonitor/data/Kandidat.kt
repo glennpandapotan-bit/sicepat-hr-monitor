@@ -59,11 +59,13 @@ class Kandidat(val raw: JSONObject) {
 
     /**
      * Dokumen yang diunggah otomatis: label kolom di form SiCepat → kolom foto di sheet.
-     * Jika tidak punya SIM, lampiran SIM diisi foto KTP.
+     * Jika tidak punya SIM, lampiran "SURAT PERNYATAAN SIM" diisi foto KTP.
      */
     val documents: List<Pair<String, String>> = DOC_MAP.mapNotNull { (label, field) ->
-        val f = if (label == "SIM" && !hasSim) "Foto KTP" else field
-        if (g(f).isNotEmpty()) label to f else null
+        // Tidak punya SIM → lampiran berganti jadi "SURAT PERNYATAAN SIM", diisi foto KTP
+        if (label == "SIM" && !hasSim) {
+            if (g("Foto KTP").isNotEmpty()) "SURAT PERNYATAAN SIM" to "Foto KTP" else null
+        } else if (g(field).isNotEmpty()) label to field else null
     }
 
     /** Alamat sesuai KTP (kolom kedua Kel/Kec/Kota), cadangan: alamat domisili. */
