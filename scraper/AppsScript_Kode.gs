@@ -158,12 +158,33 @@ function kandidatFile_(p) {
   const found = kandidat_({ ktp: p.ktp }).results;
   const row = found.filter(function (r) { return String(r[field] || '').trim(); })[0];
   if (!row) return { ok: false, error: 'tidak ada file ' + field };
-  const m = String(row[field]).match(/[-\w]{25,}/);
-  if (!m) return { ok: false, error: 'link file tidak dikenali' };
-  const f = DriveApp.getFileById(m[0]);
-  const bytes = f.getBlob().getBytes();
+  const url = String(row[field]).trim().split(/[\s,]+/)[0];
+  let blob, name;
+  if (url.indexOf('drive.google.com') >= 0 || /^[-\w]{25,}$/.test(url)) {
+    // File Google Drive (Form Respon tab Kandidat)
+    const m = url.match(/(?:\/d\/|id=)([-\w]{25,})/) || url.match(/([-\w]{25,})/);
+    if (!m) return { ok: false, error: 'link Drive tidak dikenali' };
+    const f = DriveApp.getFileById(m[1]);
+    blob = f.getBlob(); name = f.getName();
+  } else if (/^https?:\/\//i.test(url)) {
+    // Link lain, mis. https://cdn.perisaiku.id/t/XXXX (tab Kandidat PTU)
+    const r = UrlFetchApp.fetch(url, { followRedirects: true, muteHttpExceptions: true });
+    if (r.getResponseCode() >= 300) return { ok: false, error: 'gagal unduh (' + r.getResponseCode() + ')' };
+    blob = r.getBlob();
+    const type = String(blob.getContentType() || '');
+    const ext = type.indexOf('png') >= 0 ? '.png' : type.indexOf('pdf') >= 0 ? '.pdf' : '.jpg';
+    name = field.replace('Foto ', '').replace(/\W+/g, '_') + '_' + String(p.ktp || '') + ext;
+  } else {
+    return { ok: false, error: 'link file tidak dikenali' };
+  }
+  const bytes = blob.getBytes();
   if (bytes.length > 20 * 1024 * 1024) return { ok: false, error: 'file terlalu besar' };
-  return { ok: true, name: f.getName(), mime: f.getMimeType(), data: Utilities.base64Encode(bytes) };
+  return { ok: true, name: name, mime: blob.getContentType() || 'application/octet-stream', data: Utilities.base64Encode(bytes) };
+}
+
+/** Jalankan sekali dari editor untuk memberi izin mengunduh foto dari link luar (cdn.perisaiku.id). */
+function izinkanAksesLink() {
+  Logger.log(UrlFetchApp.fetch('https://cdn.perisaiku.id/', { muteHttpExceptions: true }).getResponseCode());
 }
 
 /** Jalankan sekali dari editor untuk memberi izin membaca file foto di Google Drive. */
