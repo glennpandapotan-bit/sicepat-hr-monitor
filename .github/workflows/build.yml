@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - "scraper/**"
+      - ".github/workflows/sync-sheet.yml"
+      - "README.md"
   workflow_dispatch:
 
 permissions:

@@ -53,3 +53,33 @@ Minimal Android 10.
 ## Mengubah menu
 Alamat halaman ada di `app/src/main/java/com/sicepat/hrmonitor/MainActivity.kt`
 pada bagian `PAGES`. Nama tab ada di `app/src/main/res/menu/bottom_nav.xml`.
+
+---
+
+# Script sinkron ke Google Sheet (GitHub Actions, tiap 15 menit)
+
+Folder `scraper/` berisi script Python (Playwright) yang login ke hr-external.sicepat.com,
+lalu mengirim data ke Google Sheet:
+
+| Tab Sheet            | Isi                                             | Cara tulis          |
+|----------------------|-------------------------------------------------|---------------------|
+| Dashboard            | angka dashboard (FPTK, karyawan, Sunfish)       | tambah 1 baris/jalan (riwayat) |
+| Kehadiran Hari Ini   | Report Kehadiran tanggal hari ini (WIB)         | ditimpa             |
+| FPTK                 | Daftar FPTK - OS, semua halaman                 | ditimpa             |
+| Karyawan OS          | Daftar Karyawan - OS, semua halaman             | ditimpa             |
+| Log                  | status tiap jalan                               | tambah 1 baris/jalan |
+| Pengaturan           | B1 = JALAN / JEDA                               | —                   |
+
+**Keamanan**
+- Repo ini publik → script tidak mencetak data/angka/error lengkap ke log Actions; detail ada di tab Log.
+- KTP, telepon, tanggal lahir, email, alamat, rekening disamarkan (hanya 4 karakter terakhir).
+  Matikan dengan `MASK_PII: "false"` di `.github/workflows/sync-sheet.yml` bila benar-benar perlu.
+- Setelah 3x gagal login berturut-turut, script berhenti sendiri (Pengaturan!B1 = JEDA) agar akun
+  tidak terkunci. Ubah kembali ke JALAN setelah password diperbaiki.
+
+**Setup (sekali)**
+1. Google Sheet → Ekstensi → Apps Script → tempel `AppsScript_Kode.gs` (versi berisi token) → Simpan.
+2. Terapkan → Deployment baru → Aplikasi web → Jalankan sebagai: Saya, Akses: Siapa saja → Terapkan → izinkan.
+3. GitHub repo → Settings → Secrets and variables → Actions → tambahkan:
+   `SICEPAT_USERNAME`, `SICEPAT_PASSWORD`, `SHEET_WEBHOOK_URL` (URL aplikasi web), `SHEET_TOKEN`.
+4. Actions → "Sinkron ke Google Sheet" → Run workflow untuk uji coba.
