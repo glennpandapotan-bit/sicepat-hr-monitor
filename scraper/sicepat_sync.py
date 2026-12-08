@@ -191,13 +191,32 @@ def login(page) -> None:
     page.locator("#username").fill(USER)
     pw.fill(PASS)
     page.locator("button[type=submit]").click()
+
+    # Tunggu sampai form login hilang dan kita berada di aplikasi HR
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        page.wait_for_timeout(1000)
+        try:
+            parts = urlsplit(page.url)
+            on_app = parts.netloc == "hr-external.sicepat.com" and not parts.path.startswith("/login")
+            pw_visible = page.locator("#password").count() > 0 and page.locator("#password").first.is_visible()
+        except Exception:
+            continue  # halaman sedang berpindah
+        if on_app and not pw_visible:
+            page.wait_for_timeout(2000)
+            return
+
+    # Gagal: catat pesan dari halaman login (hanya ke Sheet, bukan log publik)
+    msgs = []
     try:
-        page.wait_for_url(re.compile(r"hr-external\.sicepat\.com/"), timeout=45000)
-        page.wait_for_load_state("networkidle", timeout=30000)
+        msgs = page.locator(
+            ".ant-message, .ant-notification, .ant-alert, .ant-form-item-explain-error, [role=alert], .error, .text-danger"
+        ).all_inner_texts()
     except Exception:
-        raise LoginFailed("Login gagal (username/password salah atau SSO berubah)")
-    if page.locator("#password").count() and page.locator("#password").is_visible():
-        raise LoginFailed("Login gagal (masih di halaman login)")
+        pass
+    parts = urlsplit(page.url)
+    detail = " / ".join(m.strip() for m in msgs if m.strip())[:300] or "tidak ada pesan error di halaman"
+    raise LoginFailed(f"Login gagal: {detail} (halaman: {parts.netloc}{parts.path})")
 
 
 def get_dashboard(page) -> dict:
