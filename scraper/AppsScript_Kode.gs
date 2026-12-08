@@ -38,6 +38,7 @@ function settings_() {
 /** Dipanggil script sebelum mulai: boleh jalan atau sedang dijeda? */
 function doGet(e) {
   if (!e || !e.parameter || e.parameter.token !== TOKEN) return out_({ ok: false, error: 'token salah' });
+  if (e.parameter.action === 'kandidat') return out_(kandidat_(e.parameter));
   const sh = settings_();
   const status = String(sh.getRange('B1').getValue()).trim().toUpperCase();
   return out_({ ok: true, paused: status === 'JEDA' });
@@ -104,4 +105,42 @@ function doPost(e) {
 function ensureSize_(sh, rows, cols) {
   if (sh.getMaxRows() < rows) sh.insertRowsAfter(sh.getMaxRows(), rows - sh.getMaxRows());
   if (sh.getMaxColumns() < cols) sh.insertColumnsAfter(sh.getMaxColumns(), cols - sh.getMaxColumns());
+}
+
+// ---------------------------------------------------------------- Pencarian kandidat (Form Respon)
+const KANDIDAT_SHEET_ID = '15WX1EzaBRyl_Dq2PptVkeh7HN8BG1DyDPM-lw0cldoc';
+const KANDIDAT_TABS = ['Kandidat', 'Kandidat PTU'];
+
+/** ?action=kandidat&ktp=16digit  atau  &q=nama/sebagian KTP  → data kandidat terbaru. */
+function kandidat_(p) {
+  const ktp = String(p.ktp || '').replace(/\D/g, '');
+  const q = String(p.q || '').trim().toLowerCase();
+  if (!ktp && q.length < 3) return { ok: true, count: 0, results: [] };
+  const ss = SpreadsheetApp.openById(KANDIDAT_SHEET_ID);
+  const results = [];
+  KANDIDAT_TABS.forEach(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    const data = sh.getDataRange().getDisplayValues();
+    if (data.length < 2) return;
+    const head = data[0].map(function (h) { return String(h).trim(); });
+    const seen = {};
+    const keys = head.map(function (h) { seen[h] = (seen[h] || 0) + 1; return seen[h] > 1 ? h + ' ' + seen[h] : h; });
+    const iKtp = head.indexOf('NIK KTP');
+    const iName = head.indexOf('Nama lengkap');
+    let found = 0;
+    for (let r = data.length - 1; r >= 1; r--) {           // terbaru dulu
+      const row = data[r];
+      const k = String(row[iKtp] || '').replace(/\D/g, '');
+      const nm = String(row[iName] || '').toLowerCase();
+      const match = ktp ? k === ktp : (nm.indexOf(q) >= 0 || (q.replace(/\D/g, '').length >= 4 && k.indexOf(q.replace(/\D/g, '')) >= 0));
+      if (!match) continue;
+      const o = { _sheet: name, _row: r + 1 };
+      keys.forEach(function (key, i) { o[key] = row[i]; });
+      results.push(o);
+      found++;
+      if (ktp || found >= 15) break;                        // per KTP: ambil baris terbaru saja
+    }
+  });
+  return { ok: true, count: results.length, results: results };
 }
