@@ -153,38 +153,68 @@ private fun fillJs(data: JSONObject) = """
 })($data);
 """
 
-/** Masukkan satu file ke kolom unggah form (seperti memilih file dari galeri). */
-private fun uploadJs(label: String, name: String, mime: String, b64: String) = """
-(function(label, name, mime, b64){
-  var modal = document.querySelector('.ant-modal-wrap:not([style*="display: none"]) .ant-modal') ||
-              document.querySelector('.ant-drawer-open .ant-drawer-content');
-  if (!modal) return JSON.stringify({ok: false, error: 'form tertutup'});
-  var lab = function(f){ var l = f.querySelector('.ant-form-item-label'); return l ? (l.innerText || '').replace('*','').trim().toLowerCase() : ''; };
-  var items = Array.prototype.slice.call(modal.querySelectorAll('.ant-form-item')).filter(function(f){ return f.querySelector('input[type=file]'); });
-  var fi;
-  if (label === '__KTP__') fi = items.find(function(f){ return /ktp/i.test(lab(f)) || /ktp/i.test(f.innerText || ''); }) || items.find(function(f){ return !lab(f); });
-  else fi = items.find(function(f){ return lab(f) === label.toLowerCase(); });
-  // cadangan: label sedikit berbeda (mis. "Surat Pernyataan SIM" tanpa huruf besar / ada spasi ganda)
-  if (!fi) fi = items.find(function(f){ return lab(f).replace(/\s+/g, ' ').indexOf(label.toLowerCase()) >= 0; });
-  var input = fi && fi.querySelector('input[type=file]');
-  if (!input) return JSON.stringify({ok: false, error: 'kolom unggah tidak ada'});
-  try {
-    var bin = atob(b64), arr = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    var file = new File([arr], name, {type: mime});
-    var dt = new DataTransfer(); dt.items.add(file);
-    input.files = dt.files;
-    input.dispatchEvent(new Event('change', {bubbles: true}));
-    return JSON.stringify({ok: true});
-  } catch (e) { return JSON.stringify({ok: false, error: String(e)}); }
-})(${JSONObject.quote(label)}, ${JSONObject.quote(name)}, ${JSONObject.quote(mime)}, ${JSONObject.quote(b64)});
+/**
+ * Antrian file yang sudah disiapkan. Saat pengguna mengetuk tombol hijau di halaman, script
+ * membuka kolom unggah yang sesuai; WebView lalu meminta file ke aplikasi (onShowFileChooser)
+ * dan aplikasi langsung memberikan file dari antrian — tanpa membuka galeri. Karena ketukan
+ * berasal dari pengguna, website SiCepat memprosesnya sama seperti unggahan manual.
+ */
+class UploadQueue {
+    data class Item(val label: String, val title: String, val uri: android.net.Uri)
+    private val items = ArrayDeque<Item>()
+    var total = 0; private set
+    var done = 0; private set
+    fun start(list: List<Item>) { items.clear(); items.addAll(list); total = list.size; done = 0 }
+    fun peek(): Item? = items.firstOrNull()
+    fun poll(): Item? = items.removeFirstOrNull()?.also { done++ }
+    fun clear() { items.clear(); total = 0; done = 0 }
+    val active get() = items.isNotEmpty()
+}
+
+/** Tampilkan / perbarui tombol hijau "Unggah …" di halaman (atau hapus jika label null). */
+fun uploadButtonJs(label: String?, text: String) = """
+(function(label, text){
+  var old = document.getElementById('hr-up-btn'); if (old) old.remove();
+  if (!label) {
+    if (text) {
+      var n = document.createElement('div'); n.id = 'hr-up-btn'; n.textContent = text;
+      n.style.cssText = 'position:fixed;left:12px;right:12px;bottom:90px;z-index:99999;padding:14px;border-radius:12px;background:#DCFCE7;color:#14532D;font:600 15px sans-serif;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,.2)';
+      document.body.appendChild(n); setTimeout(function(){ n.remove(); }, 5000);
+    }
+    return;
+  }
+  function findInput() {
+    var modal = document.querySelector('.ant-modal-wrap:not([style*="display: none"]) .ant-modal') ||
+                document.querySelector('.ant-drawer-open .ant-drawer-content') || document;
+    var lab = function(f){ var l = f.querySelector('.ant-form-item-label'); return l ? (l.innerText || '').replace('*','').replace(/\s+/g,' ').trim().toLowerCase() : ''; };
+    var items = Array.prototype.slice.call(modal.querySelectorAll('.ant-form-item')).filter(function(f){ return f.querySelector('input[type=file]'); });
+    var fi;
+    if (label === '__KTP__') {
+      var all = Array.prototype.slice.call(modal.querySelectorAll('input[type=file]'));
+      var ktpBtn = Array.prototype.slice.call(modal.querySelectorAll('button, span, div')).find(function(e){ return /upload foto ktp/i.test((e.innerText || '').trim()) && e.children.length < 3; });
+      if (ktpBtn) { var c = ktpBtn.closest('.ant-upload, .ant-form-item, div'); var x = c && c.querySelector('input[type=file]'); if (x) return x; }
+      fi = items.find(function(f){ return /ktp/i.test(lab(f)); }) || items.find(function(f){ return !lab(f); });
+      return fi ? fi.querySelector('input[type=file]') : all[0];
+    }
+    fi = items.find(function(f){ return lab(f) === label.toLowerCase(); }) ||
+         items.find(function(f){ return lab(f).indexOf(label.toLowerCase()) >= 0; });
+    return fi && fi.querySelector('input[type=file]');
+  }
+  var b = document.createElement('button'); b.id = 'hr-up-btn'; b.type = 'button'; b.textContent = text;
+  b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:90px;z-index:99999;padding:16px;border:0;border-radius:12px;background:#16A34A;color:#fff;font:600 16px sans-serif;box-shadow:0 4px 12px rgba(0,0,0,.3)';
+  b.onclick = function(ev){
+    ev.preventDefault(); ev.stopPropagation();
+    var input = findInput();
+    if (!input) { b.style.background = '#B45309'; b.textContent = 'Kolom ' + (label === '__KTP__' ? 'KTP' : label) + ' tidak ditemukan — unggah manual'; return; }
+    try { input.scrollIntoView({block: 'center'}); } catch (e) {}
+    input.click();
+  };
+  document.body.appendChild(b);
+})(${JSONObject.quote(label ?: "")} || null, ${JSONObject.quote(text)});
 """
 
 private val DOC_NAMES = mapOf("__KTP__" to "KTP", "KARTU KELUARGA" to "Kartu Keluarga", "BUKU TABUNGAN" to "Buku Tabungan",
     "SIM" to "SIM", "IJAZAH" to "Ijazah", "SURAT PERNYATAAN SIM" to "Surat Pernyataan SIM")
-
-private suspend fun WebView.evalJs(js: String): String =
-    kotlinx.coroutines.suspendCancellableCoroutine { c -> evaluateJavascript(js) { c.resume(it ?: "") { } } }
 
 private const val READ_KTP_JS = """
 (function(){
@@ -208,7 +238,7 @@ class FillBridge(private val onResult: (JSONObject) -> Unit, private val onKirim
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSettings: () -> Unit, result: JSONObject?, clearResult: () -> Unit) {
+fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSettings: () -> Unit, result: JSONObject?, clearResult: () -> Unit, queue: UploadQueue) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -343,21 +373,29 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
             busy = false; progress = null; uploadReport = emptyList(); return@LaunchedEffect
         }
         val report = mutableListOf<String>()
+        val ready = mutableListOf<UploadQueue.Item>()
+        val ctx = webView.context
+        val dir = java.io.File(ctx.cacheDir, "uploads").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         k.documents.forEachIndexed { i, (label, field) ->
             val nice = (DOC_NAMES[label] ?: label) + if (field == "Foto KTP" && label != "__KTP__") " (foto KTP)" else ""
-            progress = "Mengunggah $nice (${i + 1}/${k.documents.size})…"
+            progress = "Menyiapkan $nice (${i + 1}/${k.documents.size})…"
             try {
                 val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     KandidatApi.shrinkImage(KandidatApi.file(settings, k.ktp, field))
                 }
-                val b64 = android.util.Base64.encodeToString(doc.bytes, android.util.Base64.NO_WRAP)
-                val raw = webView.evalJs(uploadJs(label, doc.name, doc.mime, b64))
-                val r = runCatching { JSONObject(JSONObject("{\"v\":$raw}").getString("v")) }.getOrNull()
-                report += if (r?.optBoolean("ok") == true) "✓ $nice (${doc.bytes.size / 1024} KB)" else "✗ $nice: ${r?.optString("error") ?: "gagal"}"
-                kotlinx.coroutines.delay(800)
+                val safe = (DOC_NAMES[label] ?: label).replace(Regex("[^A-Za-z0-9]+"), "_") + "_" + k.ktp + "." +
+                    doc.name.substringAfterLast('.', "jpg").take(4)
+                val f = java.io.File(dir, safe).apply { writeBytes(doc.bytes) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                ready += UploadQueue.Item(label, nice, uri)
+                report += "• $nice (${doc.bytes.size / 1024} KB) siap"
             } catch (e: Exception) {
                 report += "✗ $nice: ${e.message}"
             }
+        }
+        queue.start(ready)
+        queue.peek()?.let { first ->
+            webView.evaluateJavascript(uploadButtonJs(first.label, "📎 Unggah ${first.title} (1/${queue.total})"), null)
         }
         uploadReport = report
         busy = false; progress = null
@@ -386,6 +424,7 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
                         if (failed.isNotEmpty()) append("\n\nPerlu diisi manual: ${failed.joinToString(", ")}")
                         val up = uploadReport.orEmpty()
                         if (up.isNotEmpty()) append("\n\nDokumen:\n" + up.joinToString("\n"))
+                        if (queue.active) append("\n\nKetuk tombol HIJAU \"Unggah …\" di halaman ${queue.total}x — setiap ketukan langsung memasukkan satu foto (tanpa membuka galeri).")
                         append("\n\nPeriksa kembali isi & foto, lengkapi yang kurang, lalu simpan.")
                     }
                 )

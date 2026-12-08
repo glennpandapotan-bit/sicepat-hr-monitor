@@ -121,6 +121,7 @@ fun OfficialPage(
     var current by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var fillResult by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    val uploadQueue = remember { UploadQueue() }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -218,6 +219,19 @@ fun OfficialPage(
                         override fun onShowFileChooser(
                             view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams,
                         ): Boolean {
+                            // Ada foto yang sudah disiapkan → langsung berikan tanpa membuka galeri
+                            uploadQueue.poll()?.let { item ->
+                                callback.onReceiveValue(arrayOf(item.uri))
+                                view.postDelayed({
+                                    val next = uploadQueue.peek()
+                                    view.evaluateJavascript(
+                                        if (next != null) uploadButtonJs(next.label, "📎 Unggah ${next.title} (${uploadQueue.done + 1}/${uploadQueue.total})")
+                                        else uploadButtonJs(null, "✓ ${uploadQueue.total} foto dimasukkan. Periksa lampiran, lalu simpan."),
+                                        null,
+                                    )
+                                }, 600)
+                                return true
+                            }
                             fileCallback?.onReceiveValue(null)
                             fileCallback = callback
                             return runCatching { picker.launch(params.createIntent()); true }.getOrElse { fileCallback = null; false }
@@ -232,7 +246,7 @@ fun OfficialPage(
     }
     if (mobileForm && kandidat != null) {
         androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomEnd)) {
-            FillFromResponses(webView, kandidat, onOpenSettings, fillResult) { fillResult = null }
+            FillFromResponses(webView, kandidat, onOpenSettings, fillResult, { fillResult = null }, uploadQueue)
         }
     }
     }
