@@ -68,7 +68,7 @@ private const val AUTO_TAMBAH_JS = """
   var t = setInterval(function(){
     tries++;
     var btn = Array.prototype.slice.call(document.querySelectorAll('button'))
-      .find(function(b){ return /^\s*Tambah\s*$/i.test(b.innerText || ''); });
+      .find(function(b){ return /(^|\s)Tambah(\s|$)/i.test((b.innerText || '').trim()); });
     if (btn && !btn.disabled) { clearInterval(t); btn.click(); return; }
     if (tries > 40) {
       clearInterval(t);
