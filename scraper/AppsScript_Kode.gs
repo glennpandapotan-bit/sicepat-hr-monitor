@@ -40,6 +40,7 @@ function doGet(e) {
   if (!e || !e.parameter || e.parameter.token !== TOKEN) return out_({ ok: false, error: 'token salah' });
   if (e.parameter.action === 'kandidat') return out_(kandidat_(e.parameter));
   if (e.parameter.action === 'file') return out_(kandidatFile_(e.parameter));
+  if (e.parameter.action === 'kandidatList') return out_(kandidatList_());
   const sh = settings_();
   const status = String(sh.getRange('B1').getValue()).trim().toUpperCase();
   return out_({ ok: true, paused: status === 'JEDA' });
@@ -168,4 +169,30 @@ function kandidatFile_(p) {
 /** Jalankan sekali dari editor untuk memberi izin membaca file foto di Google Drive. */
 function izinkanAksesDrive() {
   Logger.log(DriveApp.getRootFolder().getName());
+}
+
+// ---------------------------------------------------------------- Daftar semua kandidat (database di aplikasi)
+const KANDIDAT_LIST_COLS = ['Timestamp', 'Sumber Informasi', 'Nama Tim Persada', 'Platform', 'Posisi',
+  'Area Penempatan 1', 'Area Penempatan 2', 'Area Penempatan 3', 'NIK KTP', 'Tipe Sim', 'Nama lengkap', 'Email',
+  'Tanggal lahir', 'Jenis kelamin', 'Kota', 'Nomor whatsapp', 'Bank', 'Pendidikan terakhir'];
+
+/** ?action=kandidatList → semua baris Kandidat + Kandidat PTU (kolom ringkas). */
+function kandidatList_() {
+  const ss = SpreadsheetApp.openById(KANDIDAT_SHEET_ID);
+  const rows = [];
+  KANDIDAT_TABS.forEach(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    const data = sh.getDataRange().getDisplayValues();
+    if (data.length < 2) return;
+    const head = data[0].map(function (h) { return String(h).trim(); });
+    const idx = KANDIDAT_LIST_COLS.map(function (c) { return head.indexOf(c); });
+    for (let r = 1; r < data.length; r++) {
+      const row = data[r];
+      const vals = idx.map(function (i) { return i >= 0 ? String(row[i]).trim() : ''; });
+      if (!vals.join('')) continue;
+      rows.push([name].concat(vals));
+    }
+  });
+  return { ok: true, cols: ['Sheet'].concat(KANDIDAT_LIST_COLS), rows: rows };
 }

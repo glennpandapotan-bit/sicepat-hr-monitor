@@ -54,6 +54,12 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
     private val _attendance = MutableStateFlow<Map<LocalDate, List<AttendanceRow>>>(emptyMap())
     val attendance: StateFlow<Map<LocalDate, List<AttendanceRow>>> = _attendance.asStateFlow()
 
+    /** Database kandidat dari Form Respon. */
+    val kandidatSettings = KandidatSettings(app)
+    private val _kandidat = MutableStateFlow<List<KandidatRow>>(emptyList())
+    val kandidat: StateFlow<List<KandidatRow>> = _kandidat.asStateFlow()
+    val kandidatState = MutableStateFlow(Section())
+
     val dashState = MutableStateFlow(Section())
     val fptkState = MutableStateFlow(Section())
     val empState = MutableStateFlow(Section())
@@ -72,6 +78,7 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             loadCache()
+            if (kandidatSettings.ready) refreshKandidat()
             refreshAll()
         }
     }
@@ -111,6 +118,42 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
         }
         _attendance.value = att
         if (att.isNotEmpty()) attState.value = Section(updatedAt = last)
+        runCatching {
+            file("kandidat.json").takeIf { it.exists() }?.let {
+                _kandidat.value = parseKandidat(JSONObject(it.readText()))
+                kandidatState.value = Section(updatedAt = it.lastModified())
+            }
+        }
+    }
+
+    private fun parseKandidat(j: JSONObject): List<KandidatRow> {
+        val colsJ = j.getJSONArray("cols")
+        val cols = (0 until colsJ.length()).map { colsJ.getString(it) }
+        val rows = j.getJSONArray("rows")
+        return (0 until rows.length()).map { i ->
+            val r = rows.getJSONArray(i)
+            KandidatRow(cols, (0 until r.length()).map { r.optString(it) })
+        }.sortedByDescending { it.time }
+    }
+
+    /** Muat ulang database kandidat (tidak memakai login SiCepat). */
+    fun refreshKandidat() {
+        if (kandidatState.value.loading) return
+        if (!kandidatSettings.ready) {
+            kandidatState.value = kandidatState.value.copy(error = "Isi URL Apps Script & token di ⚙️ Pengaturan dulu.")
+            return
+        }
+        viewModelScope.launch {
+            kandidatState.value = kandidatState.value.copy(loading = true, error = null, progress = "data kandidat")
+            try {
+                val j = KandidatApi.list(kandidatSettings)
+                _kandidat.value = withContext(Dispatchers.Default) { parseKandidat(j) }
+                withContext(Dispatchers.IO) { file("kandidat.json").writeText(j.toString()) }
+                kandidatState.value = Section(updatedAt = System.currentTimeMillis())
+            } catch (e: Exception) {
+                kandidatState.value = kandidatState.value.copy(loading = false, progress = null, error = "Gagal memuat kandidat: ${e.message}")
+            }
+        }
     }
 
     private fun parseFptk(root: JSONObject): List<Fptk> =

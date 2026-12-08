@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +51,7 @@ private val TABS = listOf(
     Tab("fptk", "FPTK", Icons.Default.Description, "FPTK"),
     Tab("employees", "Karyawan", Icons.Default.Badge, "Karyawan OS"),
     Tab("input", "Input MP", Icons.Default.PersonAdd, "Input Man Power"),
+    Tab("kandidat", "Kandidat", Icons.Default.PersonSearch, "Database Kandidat"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,6 +118,7 @@ fun App(vm: HrViewModel) {
                                 "dashboard" -> vm.refreshAll()
                                 "attendance" -> vm.refresh("attendance")
                                 "employees" -> vm.refresh("employees")
+                                "kandidat" -> vm.refreshKandidat()
                                 else -> vm.refresh("fptk")
                             }
                         }) { Icon(Icons.Default.Refresh, "Muat ulang") }
@@ -136,7 +139,8 @@ fun App(vm: HrViewModel) {
                             selected = t.route == route,
                             onClick = { go(t.route) },
                             icon = { Icon(t.icon, null) },
-                            label = { Text(t.label, maxLines = 1) },
+                            label = { Text(t.label, maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.labelSmall) },
+                            alwaysShowLabel = false,
                             colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFFFDECEF), selectedIconColor = Brand),
                         )
                     }
@@ -181,7 +185,8 @@ fun App(vm: HrViewModel) {
                                 nav.navigate("fptk/${Uri.encode(id)}")
                             }
                         }
-                        composable("settings") { SettingsScreen(kandidat) { nav.popBackStack() } }
+                        composable("kandidat") { KandidatScreen(vm) { nav.navigate("settings") } }
+                        composable("settings") { SettingsScreen(kandidat) { nav.popBackStack(); vm.refreshKandidat() } }
                         composable("official/{fptk}") { e ->
                             val id = e.arguments?.getString("fptk").orEmpty()
                             val baseline = androidx.compose.runtime.remember(id) { vm.employeeIds(id) }

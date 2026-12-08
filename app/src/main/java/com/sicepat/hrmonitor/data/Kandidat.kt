@@ -102,11 +102,24 @@ class Kandidat(val raw: JSONObject) {
         return JSONObject()
             .put("ktp", ktp).put("name", name).put("email", email).put("pob", pob).put("dob", dob)
             .put("gender", gender).put("marital", marital).put("maritalAlt", org.json.JSONArray(maritalAlt))
-            .put("religion", religion).put("address", address).put("phone", phone)
+            .put("religion", religion).put("address", cleanAddress(address)).put("phone", phone)
             .put("simType", simType).put("simNo", simNo).put("simExp", simExp)
             .put("bank", bank).put("bankAlt", org.json.JSONArray(bankAlt)).put("bankAccount", bankAccount)
     }
 }
+
+/**
+ * Form SiCepat hanya menerima huruf, angka, spasi, koma, dan titik di kolom Alamat.
+ * Karakter lain (/ - # ( ) dll.) diganti spasi, lalu spasi/koma ganda dirapikan.
+ * Contoh: "JL. MAWAR NO.5 RT 04/RW 09 (DEPAN MASJID)" → "JL. MAWAR NO.5 RT 04 RW 09 DEPAN MASJID"
+ */
+fun cleanAddress(raw: String): String = raw
+    .replace(Regex("[^A-Za-z0-9 ,.]"), " ")
+    .replace(Regex("\\s+"), " ")
+    .replace(Regex("\\s*,\\s*"), ", ")
+    .replace(Regex("(,\\s*)+"), ", ")
+    .replace(Regex("\\.{2,}"), ".")
+    .trim(' ', ',')
 
 /** "__KTP__" = kolom unggah KTP (tanpa label) di form SiCepat. */
 val DOC_MAP = listOf(
@@ -126,6 +139,10 @@ object KandidatApi {
         val arr = j.optJSONArray("results") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { Kandidat(it) }
     }
+
+    /** Semua kandidat (Kandidat + Kandidat PTU) dalam bentuk ringkas → JSON mentah {cols, rows}. */
+    suspend fun list(s: KandidatSettings): JSONObject =
+        get(s, mapOf("action" to "kandidatList"), readTimeoutMs = 180_000)
 
     /** Ambil satu file foto kandidat dari Google Drive (lewat Apps Script). */
     suspend fun file(s: KandidatSettings, ktp: String, field: String): DocFile {
@@ -190,4 +207,29 @@ object KandidatApi {
             if (out.size() < doc.bytes.size || rotation != 0f) DocFile("$base.jpg", "image/jpeg", out.toByteArray()) else doc
         } catch (e: Throwable) { doc }
     }
+}
+
+
+/** Satu baris di database kandidat (ringkas). */
+class KandidatRow(cols: List<String>, val values: List<String>) {
+    private val idx = cols.withIndex().associate { it.value to it.index }
+    fun v(c: String) = idx[c]?.let { values.getOrNull(it) }.orEmpty()
+    val sheet get() = v("Sheet")
+    val timestampRaw get() = v("Timestamp")
+    val time: java.time.LocalDateTime? = runCatching {
+        java.time.LocalDateTime.parse(v("Timestamp"), java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy H:mm:ss"))
+    }.getOrNull()
+    val source get() = v("Sumber Informasi")
+    val recruiter get() = v("Nama Tim Persada")
+    val platform get() = v("Platform")
+    val position get() = v("Posisi").trim()
+    val area1 get() = v("Area Penempatan 1").trim()
+    val areas get() = listOf(v("Area Penempatan 1"), v("Area Penempatan 2"), v("Area Penempatan 3"))
+        .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val ktp = v("NIK KTP").filter { it.isDigit() }
+    val name get() = v("Nama lengkap").trim()
+    val phone get() = v("Nomor whatsapp").filter { it.isDigit() || it == '+' }
+    val email get() = v("Email")
+    val city get() = v("Kota").trim()
+    val searchText: String = values.joinToString(" ").lowercase()
 }
