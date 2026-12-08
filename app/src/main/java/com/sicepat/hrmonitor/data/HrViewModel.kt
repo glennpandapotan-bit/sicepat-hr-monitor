@@ -23,12 +23,13 @@ data class Section(
     val progress: String? = null,
 )
 
-/** Format ringkasan: FPTK / ID karyawan / gerai / jabatan. */
+/** Format ringkasan: FPTK / ID karyawan / nama / gerai / jabatan. */
 fun formatEmployees(f: Fptk, employees: List<JSONObject>): String =
     employees.joinToString("\n\n") { e ->
         listOf(
             f.fptkId,
             e.str("nik").ifBlank { "(NIK belum terbit)" },
+            e.str("name").trim(),
             e.str("branch.branch_name").ifBlank { f.branch },
             e.str("position.name"),
         ).joinToString("\n")
