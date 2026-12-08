@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_dashboard" android:icon="@drawable/ic_dashboard" android:title="Dashboard" />
+    <item android:id="@+id/nav_kehadiran" android:icon="@drawable/ic_kehadiran" android:title="Kehadiran" />
+    <item android:id="@+id/nav_fptk" android:icon="@drawable/ic_fptk" android:title="FPTK" />
+    <item android:id="@+id/nav_mp" android:icon="@drawable/ic_mp" android:title="Input MP" />
+</menu>
