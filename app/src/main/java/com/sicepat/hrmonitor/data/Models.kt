@@ -156,7 +156,12 @@ class Fptk(val raw: JSONObject) {
     val notesHrd = raw.str("notes_hrd")
     val employees: List<JSONObject> = raw.arr("employees").objects()
     val positions: List<JSONObject> = raw.arr("positions").objects()
-    val needsInput: Boolean get() = !status.equals("Completed", true) && inputted < required
+    /** End date sudah lewat (FPTK kedaluwarsa). */
+    val expired: Boolean = try {
+        end.isNotBlank() && !end.startsWith("0001") && OffsetDateTime.parse(end).toInstant().isBefore(java.time.Instant.now())
+    } catch (e: Exception) { false }
+    /** Perlu input: belum Completed, kuota belum terpenuhi, dan end date belum lewat. */
+    val needsInput: Boolean get() = !status.equals("Completed", true) && inputted < required && !expired
     val searchText = listOf(fptkId, branch, city, province, category, requestedBy, status).joinToString(" ").lowercase()
 }
 

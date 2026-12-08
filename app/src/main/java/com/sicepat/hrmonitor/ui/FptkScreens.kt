@@ -95,6 +95,7 @@ fun FptkCard(f: Fptk, onClick: () -> Unit) {
     SectionCard(modifier = Modifier.clickable(onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(f.fptkId, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (f.expired) { Badge("Lewat end date", Muted); Spacer(Modifier.width(4.dp)) }
             Badge(f.status, fptkColor(f.status))
         }
         Spacer(Modifier.height(4.dp))
@@ -214,6 +215,7 @@ fun InputMpScreen(vm: HrViewModel, onInput: (String) -> Unit, onOpen: (String) -
                     Text("Perlu input man power", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Text("${todo.size.fmt()} FPTK · kurang ${missing.fmt()} karyawan", color = Muted)
+                    Text("FPTK yang sudah melewati end date tidak ditampilkan.", style = MaterialTheme.typography.bodySmall, color = Muted)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Form input dibuka dari halaman resmi SiCepat (dengan verifikasi Dukcapil & unggah dokumen), " +
