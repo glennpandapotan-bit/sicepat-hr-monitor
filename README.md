@@ -72,8 +72,8 @@ lalu mengirim data ke Google Sheet:
 
 **Keamanan**
 - Repo ini publik → script tidak mencetak data/angka/error lengkap ke log Actions; detail ada di tab Log.
-- KTP, telepon, tanggal lahir, email, alamat, rekening disamarkan (hanya 4 karakter terakhir).
-  Matikan dengan `MASK_PII: "false"` di `.github/workflows/sync-sheet.yml` bila benar-benar perlu.
+- Penyamaran data pribadi saat ini DIMATIKAN (`MASK_PII: "false"`): data ditulis apa adanya.
+  Aktifkan lagi dengan `MASK_PII: "true"` di `.github/workflows/sync-sheet.yml`.
 - Setelah 3x gagal login berturut-turut, script berhenti sendiri (Pengaturan!B1 = JEDA) agar akun
   tidak terkunci. Ubah kembali ke JALAN setelah password diperbaiki.
 

@@ -37,5 +37,5 @@ jobs:
           SICEPAT_PASSWORD: ${{ secrets.SICEPAT_PASSWORD }}
           SHEET_WEBHOOK_URL: ${{ secrets.SHEET_WEBHOOK_URL }}
           SHEET_TOKEN: ${{ secrets.SHEET_TOKEN }}
-          MASK_PII: "true"
+          MASK_PII: "false"   # data ditulis apa adanya (tanpa penyamaran)
         run: python scraper/sicepat_sync.py
