@@ -61,9 +61,26 @@ class LoginFailed(Exception):
 
 PII_TOKENS = {
     "ktp", "identity", "idcard", "phone", "telp", "telepon", "mobile", "hp", "handphone",
-    "birth", "lahir", "dob", "email", "address", "alamat", "npwp", "bank", "rekening",
-    "account", "mother", "ibu", "kk",
+    "birth", "lahir", "dob", "bod", "pob", "email", "address", "alamat", "npwp", "bank",
+    "rekening", "account", "mother", "ibu", "kk", "sim", "attachments", "image", "file",
 }
+# Data organisasi (bukan data pribadi): jangan disamarkan
+NON_PERSONAL_PREFIX = ("branch.", "provider.", "category.", "fptk_category.", "position.",
+                       "shift.", "required_date.", "requested_by.")
+
+# Pola data pribadi di dalam teks bebas (catatan, dll.)
+RE_KTP = re.compile(r"\b\d{16}\b")
+RE_PHONE = re.compile(r"(?<!\d)(?:\+?62|0)8\d{7,11}(?!\d)")
+RE_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def scrub(text: str) -> str:
+    """Samarkan nomor KTP, telepon, dan email yang muncul di dalam teks apa pun."""
+    if not MASK:
+        return text
+    text = RE_KTP.sub(lambda m: mask(m.group()), text)
+    text = RE_PHONE.sub(lambda m: mask(m.group()), text)
+    return RE_EMAIL.sub(lambda m: mask(m.group()), text)
 
 
 def key_tokens(key: str) -> set[str]:
@@ -72,6 +89,8 @@ def key_tokens(key: str) -> set[str]:
 
 
 def is_pii(key: str) -> bool:
+    if key.startswith(NON_PERSONAL_PREFIX) and "attachments" not in key:
+        return False
     toks = key_tokens(key)
     return bool(toks & PII_TOKENS) or "idcard" in key.lower().replace("_", "")
 
@@ -91,7 +110,13 @@ def flatten(obj, prefix: str = "") -> dict:
             if isinstance(v, dict):
                 out.update(flatten(v, name))
             elif isinstance(v, list):
-                out[name] = json.dumps(v, ensure_ascii=False) if v else ""
+                if not v:
+                    out[name] = ""
+                elif all(isinstance(x, dict) for x in v):
+                    # daftar objek (mis. karyawan di dalam FPTK) → hanya jumlahnya, tanpa data pribadi
+                    out[name] = len(v)
+                else:
+                    out[name] = ", ".join(str(x) for x in v)
             else:
                 out[name] = v
     return out
@@ -104,7 +129,7 @@ def cell(v):
         return "Ya" if v else "Tidak"
     if isinstance(v, (int, float)):
         return v
-    s = str(v)
+    s = scrub(str(v))
     # cegah Sheets mengubah angka panjang (KTP/telepon) jadi notasi ilmiah
     if re.fullmatch(r"0\d+|\d{12,}", s):
         return "'" + s
@@ -253,13 +278,34 @@ def login(page) -> None:
 
 
 def get_dashboard(page) -> dict:
-    with page.expect_response(
-        lambda r: "/v1/hr-external/dashboard" in r.url and r.request.method == "GET", timeout=60000
-    ) as info:
+    result: dict = {}
+
+    def handle(route: Route):
+        if route.request.method != "GET" or "data" in result:
+            return route.continue_()
+        try:
+            resp = route.fetch()
+            body = resp.json()
+            result["data"] = body.get("data", body) if isinstance(body, dict) else body
+            route.fulfill(response=resp)
+        except Exception as e:
+            result["error"] = repr(e)
+            route.continue_()
+
+    pattern = re.compile(r"/v1/hr-external/dashboard(\?|$)")
+    page.route(pattern, handle)
+    try:
         page.goto(f"{BASE}/dashboard", wait_until="domcontentloaded")
-    body = info.value.json()
-    data = body.get("data", body)
-    return flatten(data)
+        deadline = time.time() + 60
+        while "data" not in result and "error" not in result and time.time() < deadline:
+            page.wait_for_timeout(500)
+    finally:
+        page.unroute(pattern)
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    if "data" not in result:
+        raise RuntimeError("data dashboard tidak dimuat dalam 60 detik")
+    return flatten(result["data"])
 
 
 def get_paged_list(page, path: str, api_fragment: str) -> list[dict]:
@@ -338,14 +384,17 @@ def get_attendance_today(page) -> tuple[list[str], list[list]]:
         page.goto(f"{BASE}/report-attendance", wait_until="domcontentloaded")
         page.wait_for_load_state("networkidle", timeout=30000)
         today = datetime.now(WIB).strftime("%Y-%m-%d")
-        start = page.locator("input[placeholder='Start date']").first
-        end = page.locator("input[placeholder='End date']").first
+        rng = page.locator(".ant-picker-range").first
+        rng.wait_for(state="visible", timeout=30000)
+        start = rng.locator("input").nth(0)
+        end = rng.locator("input").nth(1)
         start.click()
         start.fill(today)
         start.press("Enter")
         end.click()
         end.fill(today)
         end.press("Enter")
+        page.keyboard.press("Escape")
         page.get_by_role("button", name=re.compile("Tampilkan", re.I)).first.click()
 
         deadline = time.time() + 90
@@ -465,7 +514,7 @@ def main() -> int:
                    "headers": ["Waktu (WIB)", "Status", "Durasi (detik)", "Detail"],
                    "rows": [[stamp, log["status"], dur, " | ".join(log["detail"])]]})
     try:
-        send({"tables": tables, "login_failed": login_failed, "success": log["status"] == "OK"})
+        send({"tables": tables, "login_failed": login_failed, "success": not login_failed})
         say("Terkirim ke Google Sheet")
     except Exception:
         say("Gagal mengirim ke Google Sheet")
