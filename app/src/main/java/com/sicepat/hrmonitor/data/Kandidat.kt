@@ -54,8 +54,17 @@ class Kandidat(val raw: JSONObject) {
     val motherName = g("Nama Ibu Kandung")
     val kk = g("No KK")
 
-    /** Dokumen yang bisa diunggah otomatis: label kolom di form SiCepat → kolom foto di sheet. */
-    val documents: List<Pair<String, String>> = DOC_MAP.filter { (_, field) -> g(field).isNotEmpty() }
+    /** Punya SIM = ada data SIM (jenis/nomor) DAN ada foto SIM. Selain itu → "Tidak Punya". */
+    val hasSim: Boolean = (simNo.isNotBlank() || simTypeRaw.isNotBlank()) && g("Foto SIM").isNotEmpty()
+
+    /**
+     * Dokumen yang diunggah otomatis: label kolom di form SiCepat → kolom foto di sheet.
+     * Jika tidak punya SIM, lampiran SIM diisi foto KTP.
+     */
+    val documents: List<Pair<String, String>> = DOC_MAP.mapNotNull { (label, field) ->
+        val f = if (label == "SIM" && !hasSim) "Foto KTP" else field
+        if (g(f).isNotEmpty()) label to f else null
+    }
 
     /** Alamat sesuai KTP (kolom kedua Kel/Kec/Kota), cadangan: alamat domisili. */
     val address: String = run {
@@ -99,7 +108,14 @@ class Kandidat(val raw: JSONObject) {
             b.contains("permata") -> "PERMATA" to listOf("Bank Permata")
             else -> bankRaw.uppercase() to listOf(bankRaw)
         }
+        // Jika bank tidak ada di daftar SiCepat (atau kosong) → pilih "Other", No Rekening = norek/bank/nama
+        val bankAccountOther = listOf(
+            bankAccount,
+            bankRaw.trim().uppercase().ifBlank { "-" },
+            bankOwner.trim().ifBlank { name }.uppercase(),
+        ).joinToString("/")
         return JSONObject()
+            .put("hasSim", hasSim).put("bankAccountOther", bankAccountOther).put("bankEmpty", bankRaw.isBlank())
             .put("ktp", ktp).put("name", name).put("email", email).put("pob", pob).put("dob", dob)
             .put("gender", gender).put("marital", marital).put("maritalAlt", org.json.JSONArray(maritalAlt))
             .put("religion", religion).put("address", cleanAddress(address)).put("phone", phone)

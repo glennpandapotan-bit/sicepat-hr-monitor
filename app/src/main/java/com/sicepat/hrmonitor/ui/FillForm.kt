@@ -71,10 +71,10 @@ private fun fillJs(data: JSONObject) = """
     el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true}));
     el.blur(); res.filled.push(label); await sleep(120);
   }
-  async function select(label, val, alts) {
-    if (!val) return;
-    const fi = item(label); if (!fi) { res.failed.push(label); return; }
-    const sel = fi.querySelector('.ant-select-selector'); if (!sel) { res.failed.push(label); return; }
+  async function select(label, val, alts, quiet) {
+    if (!val) return false;
+    const fi = item(label); if (!fi) { if (!quiet) res.failed.push(label); return false; }
+    const sel = fi.querySelector('.ant-select-selector'); if (!sel) { if (!quiet) res.failed.push(label); return false; }
     sel.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); await sleep(450);
     const search = fi.querySelector('.ant-select-selection-search-input');
     if (search && !search.readOnly) {
@@ -89,8 +89,10 @@ private fun fillJs(data: JSONObject) = """
     for (const c of cands) { opt = opts.find(o => t(o) === c); if (opt) break; }
     if (!opt) for (const c of cands) { opt = opts.find(o => t(o).startsWith(c + ' ') || t(o).startsWith(c + '-') || t(o).startsWith(c)); if (opt) break; }
     if (!opt) for (const c of cands) { opt = opts.find(o => t(o).indexOf(c) >= 0); if (opt) break; }
-    if (opt) { opt.click(); res.filled.push(label); } else { res.failed.push(label + ' (' + val + ')'); closeDropdowns(); }
+    if (opt) { opt.click(); if (!quiet) res.filled.push(label); }
+    else { if (!quiet) res.failed.push(label + ' (' + val + ')'); closeDropdowns(); }
     await sleep(350);
+    return !!opt;
   }
   async function date(label, raw) {
     if (!raw) return;
@@ -130,7 +132,7 @@ private fun fillJs(data: JSONObject) = """
   await select('Agama', d.religion);
   await text('address', 'Alamat', d.address);
   await text('phone_number', 'Telepon', d.phone);
-  if (d.simNo || d.simType) {
+  if (d.hasSim) {
     await radio('Mempunyai SIM Aktif?', 'Punya');
     await select('Jenis SIM', d.simType);
     await text('sim', 'No. SIM', d.simNo);
@@ -138,9 +140,15 @@ private fun fillJs(data: JSONObject) = """
   } else {
     await radio('Mempunyai SIM Aktif?', 'Tidak Punya');
   }
-  await select('Bank', d.bank, d.bankAlt);
+  // Bank: cocokkan dulu; jika kosong / tidak ada di daftar → "Other" dan No Rekening = norek/bank/nama
+  let bankOk = false, other = false;
+  if (!d.bankEmpty) bankOk = await select('Bank', d.bank, d.bankAlt, true);
+  if (!bankOk) other = await select('Bank', 'Other', ['OTHER', 'OTHERS', 'Lainnya', 'Lain-lain'], true);
+  if (bankOk) res.filled.push('Bank');
+  else if (other) res.filled.push('Bank (Other)');
+  else res.failed.push('Bank (' + (d.bank || 'kosong') + ')');
   await sleep(600);
-  await text('bank_account', 'No Rekening', d.bankAccount);
+  await text('bank_account', 'No Rekening', other ? d.bankAccountOther : d.bankAccount);
   HrApp.onFill(JSON.stringify(res));
 })($data);
 """
@@ -298,10 +306,11 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
                     InfoRow("Agama", k.religion)
                     InfoRow("Alamat (KTP)", k.address)
                     InfoRow("Telepon", k.phone)
-                    InfoRow("SIM", listOf(k.simTypeRaw, k.simNo, k.simExp).filter { it.isNotBlank() }.joinToString(" · "))
+                    InfoRow("SIM", if (k.hasSim) listOf(k.simTypeRaw, k.simNo, k.simExp).filter { it.isNotBlank() }.joinToString(" · ")
+                        else "Tidak Punya (lampiran SIM diisi foto KTP)")
                     InfoRow("Bank", "${k.bankRaw} · ${k.bankAccount} · a.n. ${k.bankOwner}")
                     Spacer(Modifier.height(12.dp))
-                    val docs = k.documents.map { DOC_NAMES[it.first] ?: it.first }
+                    val docs = k.documents.map { (l, f) -> (DOC_NAMES[l] ?: l) + if (l == "SIM" && f == "Foto KTP") " (pakai foto KTP)" else "" }
                     Text(
                         if (docs.isEmpty()) "Tidak ada foto dokumen di Form Respon — unggah manual di form."
                         else "Foto yang ikut diunggah: ${docs.joinToString(", ")}",
@@ -333,7 +342,7 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
         }
         val report = mutableListOf<String>()
         k.documents.forEachIndexed { i, (label, field) ->
-            val nice = DOC_NAMES[label] ?: label
+            val nice = (DOC_NAMES[label] ?: label) + if (label == "SIM" && field == "Foto KTP") " (foto KTP)" else ""
             progress = "Mengunggah $nice (${i + 1}/${k.documents.size})…"
             try {
                 val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
