@@ -2,7 +2,10 @@ package com.sicepat.hrmonitor.ui
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -11,7 +14,12 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -43,6 +51,8 @@ fun OfficialPage(
     onClose: () -> Unit,
 ) {
     var progress by remember { mutableIntStateOf(0) }
+    var current by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -61,6 +71,21 @@ fun OfficialPage(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         }
         if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+        // Baris diagnosa: alamat yang sedang dibuka + error terakhir
+        Row(
+            Modifier.fillMaxWidth().background(if (problem != null) Color(0xFFFEF3C7) else Color(0xFFF4F5F7))
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(
+                    if (current.isBlank()) "Memulai…" else "Memuat: $current ($progress%)",
+                    style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1,
+                )
+                problem?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFF92400E), maxLines = 3) }
+            }
+            TextButton(onClick = { problem = null; webView?.reload() }) { Text("Muat ulang") }
+        }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -72,18 +97,40 @@ fun OfficialPage(
                     settings.loadWithOverviewMode = true
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.mediaPlaybackRequiresUserGesture = false
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
                         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
+                            current = Uri.parse(u).let { it.host.orEmpty() + it.path.orEmpty() }
                             if (onUrl(u)) onClose()
+                        }
+                        override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
+                            if (req.isForMainFrame) problem = "Gagal membuka halaman: ${err.description} (kode ${err.errorCode})"
+                        }
+                        override fun onReceivedHttpError(view: WebView, req: WebResourceRequest, resp: WebResourceResponse) {
+                            if (req.isForMainFrame) problem = "Server membalas ${resp.statusCode} untuk ${req.url.host}${req.url.path}"
+                        }
+                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                            problem = "Mesin WebView berhenti. Tutup lalu buka lagi aplikasi."
+                            return true
                         }
                         override fun onPageFinished(view: WebView, u: String) {
                             CookieManager.getInstance().flush()
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView, newProgress: Int) { progress = newProgress }
+                        override fun onProgressChanged(view: WebView, newProgress: Int) {
+                            progress = newProgress
+                            view.url?.let { u -> current = Uri.parse(u).let { it.host.orEmpty() + it.path.orEmpty() } }
+                        }
+                        override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && problem == null) {
+                                problem = "Error script: " + m.message().take(160)
+                            }
+                            return true
+                        }
                         override fun onShowFileChooser(
                             view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams,
                         ): Boolean {
