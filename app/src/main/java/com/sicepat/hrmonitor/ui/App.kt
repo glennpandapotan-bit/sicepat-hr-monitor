@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +60,8 @@ fun App(vm: HrViewModel) {
     val route = entry?.destination?.route.orEmpty()
     val needLogin by vm.needLogin.collectAsState()
     val tab = TABS.firstOrNull { it.route == route }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val kandidat = androidx.compose.runtime.remember { com.sicepat.hrmonitor.data.KandidatSettings(ctx.applicationContext) }
 
     fun go(r: String) = nav.navigate(r) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -92,7 +95,8 @@ fun App(vm: HrViewModel) {
                                 tab != null -> tab.title
                                 route.startsWith("fptk/") -> "Detail FPTK"
                                 route.startsWith("employee/") -> "Detail Karyawan"
-                                route.startsWith("official") -> "Form resmi SiCepat"
+                                route.startsWith("official") -> "Input karyawan"
+                                route == "settings" -> "Pengaturan"
                                 else -> "SiCepat HR"
                             }
                         )
@@ -111,6 +115,9 @@ fun App(vm: HrViewModel) {
                                 else -> vm.refresh("fptk")
                             }
                         }) { Icon(Icons.Default.Refresh, "Muat ulang") }
+                        if (!needLogin && tab != null) IconButton(onClick = { nav.navigate("settings") }) {
+                            Icon(Icons.Default.Settings, "Pengaturan")
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Brand, titleContentColor = Color.White,
@@ -160,12 +167,15 @@ fun App(vm: HrViewModel) {
                                 nav.navigate("fptk/${Uri.encode(id)}")
                             }
                         }
+                        composable("settings") { SettingsScreen(kandidat) { nav.popBackStack() } }
                         composable("official/{fptk}") { e ->
                             val id = e.arguments?.getString("fptk").orEmpty()
                             OfficialPage(
                                 url = "${SiteBridge.BASE}/fptk/input-employees/$id",
                                 note = "FPTK $id · isi form lalu simpan, kemudian tekan KIRIM di bawah daftar. Tekan ← untuk kembali.",
                                 mobileForm = true,
+                                kandidat = kandidat,
+                                onOpenSettings = { nav.navigate("settings") },
                                 onClose = {
                                     nav.popBackStack()
                                     vm.refresh("fptk")

@@ -100,12 +100,15 @@ fun OfficialPage(
     url: String,
     note: String? = null,
     mobileForm: Boolean = false, // rapikan untuk HP + buka form Tambah otomatis
+    kandidat: com.sicepat.hrmonitor.data.KandidatSettings? = null,
+    onOpenSettings: () -> Unit = {},
     onUrl: (String) -> Boolean = { false }, // kembalikan true untuk menutup
     onClose: () -> Unit,
 ) {
     var progress by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
+    var fillResult by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -118,6 +121,7 @@ fun OfficialPage(
         if (w != null && w.canGoBack()) w.goBack() else onClose()
     }
 
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         if (note != null) {
             Text(note, style = MaterialTheme.typography.bodySmall, color = Muted,
@@ -158,6 +162,7 @@ fun OfficialPage(
                     settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    if (mobileForm) addJavascriptInterface(FillBridge { r -> post { fillResult = r } }, "HrApp")
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
                         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
@@ -209,6 +214,12 @@ fun OfficialPage(
             },
             onRelease = { it.destroy() },
         )
+    }
+    if (mobileForm && kandidat != null) {
+        androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomEnd)) {
+            FillFromResponses(webView, kandidat, onOpenSettings, fillResult) { fillResult = null }
+        }
+    }
     }
 }
 

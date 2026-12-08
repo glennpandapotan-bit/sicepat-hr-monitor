@@ -160,8 +160,14 @@ class Fptk(val raw: JSONObject) {
     val expired: Boolean = try {
         end.isNotBlank() && !end.startsWith("0001") && OffsetDateTime.parse(end).toInstant().isBefore(java.time.Instant.now())
     } catch (e: Exception) { false }
-    /** Perlu input: belum Completed, kuota belum terpenuhi, dan end date belum lewat. */
-    val needsInput: Boolean get() = !status.equals("Completed", true) && inputted < required && !expired
+    /** Kuota sebenarnya = jumlah man_power semua posisi (cadangan: required_man_power). */
+    val quota: Int = positions.sumOf { it.int("man_power") }.takeIf { it > 0 } ?: required
+    val missing: Int get() = (quota - inputted).coerceAtLeast(0)
+    /**
+     * Perlu input: status "Submit to OS" (hanya status ini yang tombol Tambah-nya aktif di website),
+     * kuota belum terpenuhi, dan end date belum lewat.
+     */
+    val needsInput: Boolean get() = status.equals("Submit to OS", true) && inputted < quota && !expired
     val searchText = listOf(fptkId, branch, city, province, category, requestedBy, status).joinToString(" ").lowercase()
 }
 

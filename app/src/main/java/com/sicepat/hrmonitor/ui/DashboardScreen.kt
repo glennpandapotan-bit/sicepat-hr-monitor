@@ -110,7 +110,7 @@ fun DashboardScreen(vm: HrViewModel, openTab: (String) -> Unit) {
                     } else {
                         DonutChart(fptkSlices, "FPTK")
                         Spacer(Modifier.height(12.dp))
-                        val req = fptk.sumOf { it.required }
+                        val req = fptk.sumOf { it.quota }
                         val inp = fptk.sumOf { it.inputted }
                         Text("Pemenuhan man power: ${inp.fmt()} dari ${req.fmt()} (${if (req > 0) inp * 100 / req else 0}%)",
                             style = MaterialTheme.typography.bodyMedium)

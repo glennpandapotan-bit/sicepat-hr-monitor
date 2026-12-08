@@ -108,9 +108,9 @@ fun FptkCard(f: Fptk, onClick: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ProgressBar(f.inputted, f.required, if (f.inputted >= f.required) Ok else Warn, Modifier.weight(1f))
+            ProgressBar(f.inputted, f.quota, if (f.inputted >= f.quota) Ok else Warn, Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Text("${f.inputted}/${f.required} karyawan", style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text("${f.inputted}/${f.quota} karyawan", style = MaterialTheme.typography.bodySmall, color = Muted)
         }
     }
 }
@@ -135,8 +135,8 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
                 Text(listOf(f.city, f.province).filter { it.isNotBlank() }.joinToString(", "), color = Muted)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatTile("Dibutuhkan", f.required.fmt(), modifier = Modifier.weight(1f))
-                    StatTile("Di-input", f.inputted.fmt(), if (f.inputted >= f.required) Ok else Warn, Modifier.weight(1f))
+                    StatTile("Kuota", f.quota.fmt(), modifier = Modifier.weight(1f))
+                    StatTile("Di-input", f.inputted.fmt(), if (f.inputted >= f.quota) Ok else Warn, Modifier.weight(1f))
                     StatTile("Disubmit", f.submitted.fmt(), modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))
@@ -234,7 +234,7 @@ fun InputMpScreen(vm: HrViewModel, onInput: (String) -> Unit, onOpen: (String) -
         list.filter { it.needsInput && (q.isEmpty() || it.searchText.contains(q)) }
             .sortedWith(compareBy({ it.start }, { it.fptkId }))
     }
-    val missing = remember(list) { list.filter { it.needsInput }.sumOf { (it.required - it.inputted).coerceAtLeast(0) } }
+    val missing = remember(list) { list.filter { it.needsInput }.sumOf { it.missing } }
 
     Column(Modifier.fillMaxSize()) {
         SectionStatus(state) { vm.refresh("fptk") }
@@ -244,7 +244,8 @@ fun InputMpScreen(vm: HrViewModel, onInput: (String) -> Unit, onOpen: (String) -
                     Text("Perlu input man power", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Text("${todo.size.fmt()} FPTK · kurang ${missing.fmt()} karyawan", color = Muted)
-                    Text("FPTK yang sudah melewati end date tidak ditampilkan.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    Text("Hanya FPTK berstatus Submit to OS yang belum lewat end date (status lain hanya bisa Replace).",
+                        style = MaterialTheme.typography.bodySmall, color = Muted)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Form input dibuka dari halaman resmi SiCepat (dengan verifikasi Dukcapil & unggah dokumen), " +
@@ -261,7 +262,7 @@ fun InputMpScreen(vm: HrViewModel, onInput: (String) -> Unit, onOpen: (String) -
                         Column(Modifier.weight(1f)) {
                             Text(f.fptkId, fontWeight = FontWeight.SemiBold)
                             Text(f.branch, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Mulai ${isoToDate(f.start)} · kurang ${(f.required - f.inputted).coerceAtLeast(0)} orang",
+                            Text("Mulai ${isoToDate(f.start)} · kurang ${f.missing} orang",
                                 style = MaterialTheme.typography.bodySmall, color = Muted)
                         }
                         OutlinedButton(onClick = { onInput(f.fptkId) }) {
@@ -271,7 +272,7 @@ fun InputMpScreen(vm: HrViewModel, onInput: (String) -> Unit, onOpen: (String) -
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    ProgressBar(f.inputted, f.required, Warn, Modifier.fillMaxWidth())
+                    ProgressBar(f.inputted, f.quota, Warn, Modifier.fillMaxWidth())
                 }
             }
         }
