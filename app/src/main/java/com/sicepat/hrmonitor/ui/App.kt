@@ -5,7 +5,8 @@ import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Badge
@@ -28,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -68,10 +68,19 @@ fun App(vm: HrViewModel) {
 
     Box(Modifier.fillMaxSize()) {
         // WebView tersembunyi pengambil data (harus menempel di layar agar JavaScript berjalan normal)
-        AndroidView(
-            factory = { vm.bridge.webView.also { (it.parent as? ViewGroup)?.removeView(it) } },
-            modifier = Modifier.size(1.dp).alpha(0f),
-        )
+        // Diberi ukuran layar HP biasa (bukan 1 piksel) agar halaman website ter-layout normal,
+        // lalu digeser jauh ke luar layar sehingga tidak terlihat dan tidak menerima sentuhan.
+        Box(Modifier.requiredSize(400.dp, 800.dp).offset(x = (-5000).dp)) {
+            AndroidView(
+                factory = {
+                    vm.bridge.webView.also {
+                        (it.parent as? ViewGroup)?.removeView(it)
+                        it.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         Scaffold(
             topBar = {
