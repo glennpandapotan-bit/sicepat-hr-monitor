@@ -343,8 +343,8 @@ def main() -> int:
     missing = [n for n, v in [("SICEPAT_USERNAME", USER), ("SICEPAT_PASSWORD", PASS),
                               ("SHEET_WEBHOOK_URL", WEBHOOK), ("SHEET_TOKEN", TOKEN)] if not v]
     if missing:
-        say("Secret belum diisi: " + ", ".join(missing))
-        return 1
+        say("Secret belum diisi: " + ", ".join(missing) + " - dilewati.")
+        return 0  # belum disetup: jangan dianggap gagal (hindari email error tiap 15 menit)
 
     try:
         if sheet_paused():
