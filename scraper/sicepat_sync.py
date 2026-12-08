@@ -92,6 +92,8 @@ def is_pii(key: str) -> bool:
     if key.startswith(NON_PERSONAL_PREFIX) and "attachments" not in key:
         return False
     toks = key_tokens(key)
+    if toks & {"date", "has", "expired", "fup"} and "attachments" not in toks:
+        return False  # tanggal kedaluwarsa / ya-tidak, bukan data pribadi
     return bool(toks & PII_TOKENS) or "idcard" in key.lower().replace("_", "")
 
 
