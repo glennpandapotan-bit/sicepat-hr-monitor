@@ -145,6 +145,37 @@ private fun fillJs(data: JSONObject) = """
 })($data);
 """
 
+/** Masukkan satu file ke kolom unggah form (seperti memilih file dari galeri). */
+private fun uploadJs(label: String, name: String, mime: String, b64: String) = """
+(function(label, name, mime, b64){
+  var modal = document.querySelector('.ant-modal-wrap:not([style*="display: none"]) .ant-modal') ||
+              document.querySelector('.ant-drawer-open .ant-drawer-content');
+  if (!modal) return JSON.stringify({ok: false, error: 'form tertutup'});
+  var lab = function(f){ var l = f.querySelector('.ant-form-item-label'); return l ? (l.innerText || '').replace('*','').trim().toLowerCase() : ''; };
+  var items = Array.prototype.slice.call(modal.querySelectorAll('.ant-form-item')).filter(function(f){ return f.querySelector('input[type=file]'); });
+  var fi;
+  if (label === '__KTP__') fi = items.find(function(f){ return /ktp/i.test(lab(f)) || /ktp/i.test(f.innerText || ''); }) || items.find(function(f){ return !lab(f); });
+  else fi = items.find(function(f){ return lab(f) === label.toLowerCase(); });
+  var input = fi && fi.querySelector('input[type=file]');
+  if (!input) return JSON.stringify({ok: false, error: 'kolom unggah tidak ada'});
+  try {
+    var bin = atob(b64), arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    var file = new File([arr], name, {type: mime});
+    var dt = new DataTransfer(); dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+    return JSON.stringify({ok: true});
+  } catch (e) { return JSON.stringify({ok: false, error: String(e)}); }
+})(${JSONObject.quote(label)}, ${JSONObject.quote(name)}, ${JSONObject.quote(mime)}, ${JSONObject.quote(b64)});
+"""
+
+private val DOC_NAMES = mapOf("__KTP__" to "KTP", "KARTU KELUARGA" to "Kartu Keluarga", "BUKU TABUNGAN" to "Buku Tabungan",
+    "SIM" to "SIM", "IJAZAH" to "Ijazah")
+
+private suspend fun WebView.evalJs(js: String): String =
+    kotlinx.coroutines.suspendCancellableCoroutine { c -> evaluateJavascript(js) { c.resume(it ?: "") { } } }
+
 private const val READ_KTP_JS = """
 (function(){
   var m = document.querySelector('.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
@@ -154,11 +185,15 @@ private const val READ_KTP_JS = """
 """
 
 /** Penerima hasil dari script pengisi form. */
-class FillBridge(private val onResult: (JSONObject) -> Unit) {
+class FillBridge(private val onResult: (JSONObject) -> Unit, private val onKirim: () -> Unit = {}) {
     @JavascriptInterface
     fun onFill(json: String) {
         runCatching { JSONObject(json) }.getOrNull()?.let(onResult)
     }
+
+    /** Dipanggil saat tombol KIRIM di halaman input ditekan. */
+    @JavascriptInterface
+    fun onKirim() = onKirim.invoke()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,6 +206,9 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
     var query by remember { mutableStateOf("") }
     var choices by remember { mutableStateOf<List<Kandidat>>(emptyList()) }
     var chosen by remember { mutableStateOf<Kandidat?>(null) }
+    var filling by remember { mutableStateOf<Kandidat?>(null) }      // kandidat yang sedang diisi
+    var progress by remember { mutableStateOf<String?>(null) }
+    var uploadReport by remember { mutableStateOf<List<String>?>(null) }
 
     fun runSearch(ktp: String?, q: String?) {
         busy = true
@@ -263,14 +301,21 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
                     InfoRow("SIM", listOf(k.simTypeRaw, k.simNo, k.simExp).filter { it.isNotBlank() }.joinToString(" · "))
                     InfoRow("Bank", "${k.bankRaw} · ${k.bankAccount} · a.n. ${k.bankOwner}")
                     Spacer(Modifier.height(12.dp))
-                    Text("Dokumen (foto KTP, KK, rekening, dll.) tetap diunggah manual di form.",
-                        style = MaterialTheme.typography.bodySmall, color = Muted)
+                    val docs = k.documents.map { DOC_NAMES[it.first] ?: it.first }
+                    Text(
+                        if (docs.isEmpty()) "Tidak ada foto dokumen di Form Respon — unggah manual di form."
+                        else "Foto yang ikut diunggah: ${docs.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall, color = Muted,
+                    )
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { chosen = null }, modifier = Modifier.weight(1f)) { Text("Batal") }
                         Button(onClick = {
                             chosen = null
                             busy = true
+                            filling = k
+                            uploadReport = null
+                            progress = "Mengisi kolom…"
                             webView?.evaluateJavascript(fillJs(k.toFillJson()), null)
                         }, modifier = Modifier.weight(1f)) { Text("Isi form") }
                     }
@@ -279,12 +324,48 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
         }
     }
 
-    androidx.compose.runtime.LaunchedEffect(result) { if (result != null) busy = false }
-    result?.let { r ->
+    // Setelah kolom teks terisi → unggah foto dokumen satu per satu
+    androidx.compose.runtime.LaunchedEffect(result) {
+        val k = filling
+        if (result == null) return@LaunchedEffect
+        if (result.optBoolean("noForm") || k == null || k.documents.isEmpty() || webView == null) {
+            busy = false; progress = null; uploadReport = emptyList(); return@LaunchedEffect
+        }
+        val report = mutableListOf<String>()
+        k.documents.forEachIndexed { i, (label, field) ->
+            val nice = DOC_NAMES[label] ?: label
+            progress = "Mengunggah $nice (${i + 1}/${k.documents.size})…"
+            try {
+                val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    KandidatApi.shrinkImage(KandidatApi.file(settings, k.ktp, field))
+                }
+                val b64 = android.util.Base64.encodeToString(doc.bytes, android.util.Base64.NO_WRAP)
+                val raw = webView.evalJs(uploadJs(label, doc.name, doc.mime, b64))
+                val r = runCatching { JSONObject(JSONObject("{\"v\":$raw}").getString("v")) }.getOrNull()
+                report += if (r?.optBoolean("ok") == true) "✓ $nice (${doc.bytes.size / 1024} KB)" else "✗ $nice: ${r?.optString("error") ?: "gagal"}"
+                kotlinx.coroutines.delay(800)
+            } catch (e: Exception) {
+                report += "✗ $nice: ${e.message}"
+            }
+        }
+        uploadReport = report
+        busy = false; progress = null
+    }
+
+    progress?.let { p ->
+        AlertDialog(onDismissRequest = {}, confirmButton = {},
+            title = { Text("Mengisi form…") },
+            text = { Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.width(24.dp).height(24.dp), strokeWidth = 3.dp)
+                Spacer(Modifier.width(12.dp)); Text(p)
+            } })
+    }
+
+    if (uploadReport != null) result?.let { r ->
         val filled = r.optJSONArray("filled")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         val failed = r.optJSONArray("failed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         AlertDialog(
-            onDismissRequest = clearResult,
+            onDismissRequest = { uploadReport = null; filling = null; clearResult() },
             title = { Text(if (r.optBoolean("noForm")) "Form belum terbuka" else "Form terisi") },
             text = {
                 Text(
@@ -292,11 +373,13 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
                     else buildString {
                         append("Terisi (${filled.size}): ${filled.joinToString(", ")}")
                         if (failed.isNotEmpty()) append("\n\nPerlu diisi manual: ${failed.joinToString(", ")}")
-                        append("\n\nPeriksa kembali isinya, unggah dokumen, lalu simpan.")
+                        val up = uploadReport.orEmpty()
+                        if (up.isNotEmpty()) append("\n\nDokumen:\n" + up.joinToString("\n"))
+                        append("\n\nPeriksa kembali isi & foto, lengkapi yang kurang, lalu simpan.")
                     }
                 )
             },
-            confirmButton = { TextButton(onClick = clearResult) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { uploadReport = null; filling = null; clearResult() }) { Text("OK") } },
         )
     }
 

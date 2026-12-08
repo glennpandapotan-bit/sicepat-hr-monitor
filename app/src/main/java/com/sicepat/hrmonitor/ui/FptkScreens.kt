@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -122,6 +123,8 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
     val list by vm.fptk.collectAsState()
     val f = list.firstOrNull { it.fptkId == fptkId }
     if (f == null) { EmptyState("FPTK tidak ditemukan"); return }
+    var shareText by remember { mutableStateOf<String?>(null) }
+    shareText?.let { t -> ShareTextDialog("Format karyawan", t) { shareText = null } }
 
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -197,7 +200,11 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
             }
         }
         item {
-            SectionCard("Karyawan di FPTK ini (${f.employees.size})") {
+            SectionCard(
+                "Karyawan di FPTK ini (${f.employees.size})",
+                action = if (f.employees.isNotEmpty()) "Format semua" else null,
+                onAction = { shareText = com.sicepat.hrmonitor.data.formatEmployees(f, f.employees) },
+            ) {
                 if (f.employees.isEmpty()) Text("Belum ada karyawan di-input", color = Muted)
                 f.employees.forEachIndexed { i, e ->
                     if (i > 0) HorizontalDivider()
@@ -215,6 +222,9 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
                         }
                         val st = e.str("status_employee").ifBlank { if (e.bool("is_registered_sunfish")) "REGISTERED" else "BELUM SUNFISH" }
                         Badge(st, if (e.bool("is_registered_sunfish")) Ok else Warn)
+                        androidx.compose.material3.IconButton(onClick = { shareText = com.sicepat.hrmonitor.data.formatEmployees(f, listOf(e)) }) {
+                            Icon(androidx.compose.material.icons.Icons.Default.Share, "Format")
+                        }
                     }
                 }
             }

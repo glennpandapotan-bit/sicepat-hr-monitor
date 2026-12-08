@@ -64,6 +64,17 @@ private const val MOBILE_CSS_JS = """
 })();
 """
 
+/** Beri tahu aplikasi saat tombol KIRIM ditekan (untuk membuat ringkasan karyawan baru). */
+private const val KIRIM_HOOK_JS = """
+(function(){
+  if (window.__hrKirimHook) return; window.__hrKirimHook = 1;
+  document.addEventListener('click', function(e){
+    var b = e.target && e.target.closest && e.target.closest('button');
+    if (b && /^\s*KIRIM\s*$/i.test(b.innerText || '')) { try { HrApp.onKirim(); } catch (x) {} }
+  }, true);
+})();
+"""
+
 /** Klik tombol "Tambah" sekali supaya form input karyawan langsung terbuka. */
 private const val AUTO_TAMBAH_JS = """
 (function(){
@@ -102,6 +113,7 @@ fun OfficialPage(
     mobileForm: Boolean = false, // rapikan untuk HP + buka form Tambah otomatis
     kandidat: com.sicepat.hrmonitor.data.KandidatSettings? = null,
     onOpenSettings: () -> Unit = {},
+    onKirim: () -> Unit = {},
     onUrl: (String) -> Boolean = { false }, // kembalikan true untuk menutup
     onClose: () -> Unit,
 ) {
@@ -162,7 +174,9 @@ fun OfficialPage(
                     settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    if (mobileForm) addJavascriptInterface(FillBridge { r -> post { fillResult = r } }, "HrApp")
+                    if (mobileForm) addJavascriptInterface(
+                        FillBridge(onResult = { r -> post { fillResult = r } }, onKirim = { post { onKirim() } }), "HrApp",
+                    )
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
                         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
@@ -185,6 +199,7 @@ fun OfficialPage(
                                 view.evaluateJavascript(MOBILE_CSS_JS, null)
                                 if (Uri.parse(u).path.orEmpty().startsWith("/fptk/input-employees")) {
                                     view.evaluateJavascript(AUTO_TAMBAH_JS, null)
+                                    view.evaluateJavascript(KIRIM_HOOK_JS, null)
                                 }
                             }
                         }

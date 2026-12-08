@@ -199,3 +199,34 @@ fun EmptyState(text: String) {
 fun TitleText(text: String, modifier: Modifier = Modifier) =
     Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+
+
+/** Dialog teks ringkasan dengan tombol Salin & Bagikan (WhatsApp, dll.). */
+@Composable
+fun ShareTextDialog(title: String, text: String, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }
+                ctx.startActivity(android.content.Intent.createChooser(i, "Bagikan"))
+            }) { Text("Bagikan") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Karyawan", text))
+                android.widget.Toast.makeText(ctx, "Disalin", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text("Salin") }
+        },
+    )
+}

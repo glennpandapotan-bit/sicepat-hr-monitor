@@ -54,6 +54,9 @@ class Kandidat(val raw: JSONObject) {
     val motherName = g("Nama Ibu Kandung")
     val kk = g("No KK")
 
+    /** Dokumen yang bisa diunggah otomatis: label kolom di form SiCepat → kolom foto di sheet. */
+    val documents: List<Pair<String, String>> = DOC_MAP.filter { (_, field) -> g(field).isNotEmpty() }
+
     /** Alamat sesuai KTP (kolom kedua Kel/Kec/Kota), cadangan: alamat domisili. */
     val address: String = run {
         val ktpAddr = g("Alamat ktp")
@@ -105,22 +108,45 @@ class Kandidat(val raw: JSONObject) {
     }
 }
 
+/** "__KTP__" = kolom unggah KTP (tanpa label) di form SiCepat. */
+val DOC_MAP = listOf(
+    "__KTP__" to "Foto KTP",
+    "KARTU KELUARGA" to "Foto KK",
+    "BUKU TABUNGAN" to "Foto Rekening",
+    "SIM" to "Foto SIM",
+    "IJAZAH" to "Foto Ijazah",
+)
+
+class DocFile(val name: String, val mime: String, val bytes: ByteArray)
+
 object KandidatApi {
     /** Cari kandidat berdasarkan No KTP (persis) atau teks (nama / sebagian KTP). */
-    suspend fun search(s: KandidatSettings, ktp: String? = null, query: String? = null): List<Kandidat> =
+    suspend fun search(s: KandidatSettings, ktp: String? = null, query: String? = null): List<Kandidat> {
+        val j = get(s, mapOf("action" to "kandidat", "ktp" to ktp, "q" to query))
+        val arr = j.optJSONArray("results") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { Kandidat(it) }
+    }
+
+    /** Ambil satu file foto kandidat dari Google Drive (lewat Apps Script). */
+    suspend fun file(s: KandidatSettings, ktp: String, field: String): DocFile {
+        val j = get(s, mapOf("action" to "file", "ktp" to ktp, "field" to field), readTimeoutMs = 120_000)
+        val bytes = android.util.Base64.decode(j.getString("data"), android.util.Base64.DEFAULT)
+        return DocFile(j.optString("name", "file"), j.optString("mime", "application/octet-stream"), bytes)
+    }
+
+    private suspend fun get(s: KandidatSettings, params: Map<String, String?>, readTimeoutMs: Int = 60_000): JSONObject =
         withContext(Dispatchers.IO) {
-            val params = buildString {
-                append("action=kandidat&token=").append(URLEncoder.encode(s.token, "UTF-8"))
-                if (!ktp.isNullOrBlank()) append("&ktp=").append(URLEncoder.encode(ktp, "UTF-8"))
-                if (!query.isNullOrBlank()) append("&q=").append(URLEncoder.encode(query, "UTF-8"))
+            val query = buildString {
+                append("token=").append(URLEncoder.encode(s.token, "UTF-8"))
+                params.forEach { (k, v) -> if (!v.isNullOrBlank()) append("&").append(k).append("=").append(URLEncoder.encode(v, "UTF-8")) }
             }
             val sep = if (s.url.contains("?")) "&" else "?"
-            var url = URL(s.url + sep + params)
+            var url = URL(s.url + sep + query)
             var conn: HttpURLConnection
             var hops = 0
             while (true) {
                 conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20_000; readTimeout = 60_000; instanceFollowRedirects = false
+                    connectTimeout = 20_000; readTimeout = readTimeoutMs; instanceFollowRedirects = false
                 }
                 val code = conn.responseCode
                 if (code in 300..399 && hops++ < 5) {
@@ -134,7 +160,34 @@ object KandidatApi {
                 throw IllegalStateException("Balasan Apps Script bukan data. Periksa URL & deployment.")
             }
             if (!j.optBoolean("ok")) throw IllegalStateException(j.optString("error", "Apps Script menolak permintaan"))
-            val arr = j.optJSONArray("results") ?: return@withContext emptyList()
-            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { Kandidat(it) }
+            j
         }
+
+    /** Perkecil foto (maks. 1600 px, JPEG) agar cepat diunggah & tidak melebihi batas ukuran form. */
+    fun shrinkImage(doc: DocFile): DocFile {
+        if (!doc.mime.startsWith("image/")) return doc
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(doc.bytes, 0, doc.bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 3200 || bounds.outHeight / sample > 3200) sample *= 2
+            var bmp = android.graphics.BitmapFactory.decodeByteArray(doc.bytes, 0, doc.bytes.size,
+                android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return doc
+            // putar sesuai EXIF (foto HP sering tersimpan miring)
+            val rotation = runCatching {
+                when (androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(doc.bytes))
+                    .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                    6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
+                }
+            }.getOrDefault(0f)
+            val maxSide = 1600f
+            val scale = minOf(1f, maxSide / maxOf(bmp.width, bmp.height))
+            val m = android.graphics.Matrix().apply { if (scale < 1f) postScale(scale, scale); if (rotation != 0f) postRotate(rotation) }
+            if (scale < 1f || rotation != 0f) bmp = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+            val base = doc.name.substringBeforeLast('.', doc.name)
+            if (out.size() < doc.bytes.size || rotation != 0f) DocFile("$base.jpg", "image/jpeg", out.toByteArray()) else doc
+        } catch (e: Throwable) { doc }
+    }
 }

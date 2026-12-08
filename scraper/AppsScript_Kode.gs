@@ -39,6 +39,7 @@ function settings_() {
 function doGet(e) {
   if (!e || !e.parameter || e.parameter.token !== TOKEN) return out_({ ok: false, error: 'token salah' });
   if (e.parameter.action === 'kandidat') return out_(kandidat_(e.parameter));
+  if (e.parameter.action === 'file') return out_(kandidatFile_(e.parameter));
   const sh = settings_();
   const status = String(sh.getRange('B1').getValue()).trim().toUpperCase();
   return out_({ ok: true, paused: status === 'JEDA' });
@@ -143,4 +144,28 @@ function kandidat_(p) {
     }
   });
   return { ok: true, count: results.length, results: results };
+}
+
+// ---------------------------------------------------------------- File foto kandidat (Google Drive)
+const KANDIDAT_FILE_FIELDS = ['Foto Selfie', 'Foto KTP', 'Foto KK', 'Foto SIM', 'Foto NPWP', 'Foto Rekening',
+  'Foto Ijazah', 'Foto CV/resume', 'Foto PKM/SPKM'];
+
+/** ?action=file&ktp=...&field=Foto KTP → isi file (base64). Hanya file yang tercantum di baris kandidat tsb. */
+function kandidatFile_(p) {
+  const field = String(p.field || '');
+  if (KANDIDAT_FILE_FIELDS.indexOf(field) < 0) return { ok: false, error: 'kolom tidak dikenal' };
+  const found = kandidat_({ ktp: p.ktp }).results;
+  const row = found.filter(function (r) { return String(r[field] || '').trim(); })[0];
+  if (!row) return { ok: false, error: 'tidak ada file ' + field };
+  const m = String(row[field]).match(/[-\w]{25,}/);
+  if (!m) return { ok: false, error: 'link file tidak dikenali' };
+  const f = DriveApp.getFileById(m[0]);
+  const bytes = f.getBlob().getBytes();
+  if (bytes.length > 20 * 1024 * 1024) return { ok: false, error: 'file terlalu besar' };
+  return { ok: true, name: f.getName(), mime: f.getMimeType(), data: Utilities.base64Encode(bytes) };
+}
+
+/** Jalankan sekali dari editor untuk memberi izin membaca file foto di Google Drive. */
+function izinkanAksesDrive() {
+  Logger.log(DriveApp.getRootFolder().getName());
 }

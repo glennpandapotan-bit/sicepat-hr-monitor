@@ -69,6 +69,10 @@ fun App(vm: HrViewModel) {
         restoreState = true
     }
 
+    val submitted by vm.submitted.collectAsState()
+    val watching by vm.watching.collectAsState()
+    submitted?.let { text -> ShareTextDialog("Karyawan berhasil dikirim", text) { vm.submitted.value = null } }
+
     Box(Modifier.fillMaxSize()) {
         // WebView tersembunyi pengambil data (harus menempel di layar agar JavaScript berjalan normal)
         // Diberi ukuran layar HP biasa (bukan 1 piksel) agar halaman website ter-layout normal,
@@ -140,6 +144,16 @@ fun App(vm: HrViewModel) {
             },
         ) { pad ->
             Box(Modifier.padding(pad)) {
+                if (watching != null) {
+                    androidx.compose.material3.Surface(
+                        color = Color(0xFFEFF6FF), modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(8.dp)
+                            .then(Modifier),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), shadowElevation = 4.dp,
+                    ) {
+                        Text("Menunggu NIK karyawan baru di $watching…", color = Info,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                }
                 if (needLogin) {
                     LoginScreen(onLoggedIn = { vm.onLoggedIn() })
                 } else {
@@ -170,7 +184,9 @@ fun App(vm: HrViewModel) {
                         composable("settings") { SettingsScreen(kandidat) { nav.popBackStack() } }
                         composable("official/{fptk}") { e ->
                             val id = e.arguments?.getString("fptk").orEmpty()
+                            val baseline = androidx.compose.runtime.remember(id) { vm.employeeIds(id) }
                             OfficialPage(
+                                onKirim = { vm.watchNewEmployees(id, baseline) },
                                 url = "${SiteBridge.BASE}/fptk/input-employees/$id",
                                 note = "FPTK $id · isi form lalu simpan, kemudian tekan KIRIM di bawah daftar. Tekan ← untuk kembali.",
                                 mobileForm = true,

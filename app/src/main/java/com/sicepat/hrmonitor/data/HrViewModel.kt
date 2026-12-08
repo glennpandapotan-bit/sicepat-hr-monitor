@@ -23,6 +23,17 @@ data class Section(
     val progress: String? = null,
 )
 
+/** Format ringkasan: FPTK / ID karyawan / gerai / jabatan. */
+fun formatEmployees(f: Fptk, employees: List<JSONObject>): String =
+    employees.joinToString("\n\n") { e ->
+        listOf(
+            f.fptkId,
+            e.str("nik").ifBlank { "(NIK belum terbit)" },
+            e.str("branch.branch_name").ifBlank { f.branch },
+            e.str("position.name"),
+        ).joinToString("\n")
+    }
+
 class HrViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
@@ -46,6 +57,11 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
     val fptkState = MutableStateFlow(Section())
     val empState = MutableStateFlow(Section())
     val attState = MutableStateFlow(Section())
+
+    /** Ringkasan karyawan baru setelah KIRIM (format untuk dibagikan). */
+    val submitted = MutableStateFlow<String?>(null)
+    val watching = MutableStateFlow<String?>(null)
+    private var watchJob: Job? = null
 
     /** true → tampilkan layar login SSO resmi. */
     val needLogin = MutableStateFlow(false)
@@ -140,6 +156,41 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
                 "attendance" -> refreshAttendance()
             }
         }
+    }
+
+    /** ID karyawan yang sudah ada di FPTK (patokan untuk mendeteksi karyawan baru). */
+    fun employeeIds(fptkId: String): Set<String> =
+        _fptk.value.firstOrNull { it.fptkId == fptkId }?.employees?.map { it.str("id") }?.toSet().orEmpty()
+
+    /**
+     * Setelah KIRIM: muat ulang FPTK beberapa kali sampai karyawan baru muncul (dan NIK-nya terbit),
+     * lalu siapkan teks ringkasan.
+     */
+    fun watchNewEmployees(fptkId: String, baseline: Set<String>) {
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            watching.value = fptkId
+            var last: Pair<Fptk, List<JSONObject>>? = null
+            for (i in 0 until 10) {
+                kotlinx.coroutines.delay(if (i == 0) 6_000 else 12_000)
+                if (refreshJob?.isActive == true) continue
+                runCatching { refreshFptkNow() }
+                val f = _fptk.value.firstOrNull { it.fptkId == fptkId } ?: continue
+                val fresh = f.employees.filter { it.str("id") !in baseline }
+                if (fresh.isEmpty()) continue
+                last = f to fresh
+                if (fresh.all { it.str("nik").isNotBlank() }) break
+            }
+            watching.value = null
+            last?.let { (f, list) -> submitted.value = formatEmployees(f, list) }
+        }
+    }
+
+    private suspend fun refreshFptkNow() {
+        val j = bridge.fetchApi("/fptk/list", "/employee-fulfillment/fptk", 90_000)
+        _fptk.value = withContext(Dispatchers.Default) { parseFptk(j) }
+        withContext(Dispatchers.IO) { file("fptk.json").writeText(j.toString()) }
+        fptkState.value = fptkState.value.copy(updatedAt = System.currentTimeMillis(), error = null)
     }
 
     fun onLoggedIn() {
