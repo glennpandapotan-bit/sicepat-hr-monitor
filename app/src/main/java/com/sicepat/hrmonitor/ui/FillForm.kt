@@ -140,7 +140,7 @@ private fun fillJs(data: JSONObject) = """
   } else {
     await radio('Mempunyai SIM Aktif?', 'Tidak Punya');
   }
-  // Bank: cocokkan dulu; jika kosong / tidak ada di daftar → "Other" dan No Rekening = norek/bank/nama
+  // Bank: cocokkan dulu; jika kosong / tidak ada di daftar → "Other" dan No Rekening = norek/nama/bank
   let bankOk = false, other = false;
   if (!d.bankEmpty) bankOk = await select('Bank', d.bank, d.bankAlt, true);
   if (!bankOk) other = await select('Bank', 'Other', ['OTHER', 'OTHERS', 'Lainnya', 'Lain-lain'], true);

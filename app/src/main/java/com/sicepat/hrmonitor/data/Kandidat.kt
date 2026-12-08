@@ -108,11 +108,11 @@ class Kandidat(val raw: JSONObject) {
             b.contains("permata") -> "PERMATA" to listOf("Bank Permata")
             else -> bankRaw.uppercase() to listOf(bankRaw)
         }
-        // Jika bank tidak ada di daftar SiCepat (atau kosong) → pilih "Other", No Rekening = norek/bank/nama
+        // Jika bank tidak ada di daftar SiCepat (atau kosong) → pilih "Other", No Rekening = norek/nama/bank
         val bankAccountOther = listOf(
             bankAccount,
-            bankRaw.trim().uppercase().ifBlank { "-" },
             bankOwner.trim().ifBlank { name }.uppercase(),
+            bankRaw.trim().uppercase().ifBlank { "-" },
         ).joinToString("/")
         return JSONObject()
             .put("hasSim", hasSim).put("bankAccountOther", bankAccountOther).put("bankEmpty", bankRaw.isBlank())
