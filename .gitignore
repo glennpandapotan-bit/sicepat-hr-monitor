@@ -7,3 +7,5 @@ local.properties
 .DS_Store
 captures/
 app/release.keystore
+__pycache__/
+*.pyc

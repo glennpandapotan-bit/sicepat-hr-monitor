@@ -188,14 +188,43 @@ def login(page) -> None:
         if "/dashboard" in page.url:
             return  # sudah login
         raise LoginFailed("Halaman login tidak muncul")
+    # Catat jawaban server saat login: alamat, kode status, dan pesan saja (tanpa token)
+    answers: list[str] = []
+
+    def on_resp(resp):
+        try:
+            if resp.request.method not in ("POST", "PUT") or "sicepat" not in resp.url:
+                return
+            parts = urlsplit(resp.url)
+            msg = ""
+            try:
+                j = resp.json()
+                if isinstance(j, dict):
+                    msg = str(j.get("message") or j.get("error") or j.get("msg") or "")[:150]
+            except Exception:
+                pass
+            answers.append(f"{parts.netloc}{parts.path} -> {resp.status} {msg}".strip())
+        except Exception:
+            pass
+
+    page.on("response", on_resp)
     page.locator("#username").fill(USER)
     pw.fill(PASS)
     page.locator("button[type=submit]").click()
+    toasts: list[str] = []
 
     # Tunggu sampai form login hilang dan kita berada di aplikasi HR
     deadline = time.time() + 60
     while time.time() < deadline:
         page.wait_for_timeout(1000)
+        try:
+            for t in page.locator(".ant-message, .ant-notification, .ant-alert, [role=alert], "
+                                  ".ant-form-item-explain-error").all_inner_texts():
+                t = t.strip()[:150]
+                if t and t not in toasts:
+                    toasts.append(t)
+        except Exception:
+            pass
         try:
             parts = urlsplit(page.url)
             on_app = parts.netloc == "hr-external.sicepat.com" and not parts.path.startswith("/login")
@@ -203,6 +232,7 @@ def login(page) -> None:
         except Exception:
             continue  # halaman sedang berpindah
         if on_app and not pw_visible:
+            page.remove_listener("response", on_resp)
             page.wait_for_timeout(2000)
             return
 
@@ -215,8 +245,11 @@ def login(page) -> None:
     except Exception:
         pass
     parts = urlsplit(page.url)
-    detail = " / ".join(m.strip() for m in msgs if m.strip())[:300] or "tidak ada pesan error di halaman"
-    raise LoginFailed(f"Login gagal: {detail} (halaman: {parts.netloc}{parts.path})")
+    page.remove_listener("response", on_resp)
+    seen = toasts + [m.strip()[:150] for m in msgs if m.strip() and m.strip()[:150] not in toasts]
+    detail = " / ".join(seen)[:300] or "tidak ada pesan di layar"
+    server = " ; ".join(answers[-5:])[:400] or "tidak ada request login terkirim"
+    raise LoginFailed(f"Login gagal. Layar: {detail}. Server: {server}. Halaman: {parts.netloc}{parts.path}")
 
 
 def get_dashboard(page) -> dict:
