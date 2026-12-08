@@ -54,6 +54,10 @@ private const val MOBILE_CSS_JS = """
     .ant-form-item-label { text-align: left !important; }
     .ant-picker, .ant-select, .ant-input-number { width: 100% !important; }
     .ant-table-wrapper { overflow-x: auto; }
+    /* kolom yang menempel (Aksi, Verifikasi) menutupi nama & NIK di HP → jadikan kolom biasa yang ikut digeser */
+    .ant-table-cell-fix-left, .ant-table-cell-fix-right { position: static !important; left: auto !important; right: auto !important; }
+    .ant-table-cell-fix-left-last::after, .ant-table-cell-fix-right-first::after,
+    .ant-table-ping-left .ant-table-cell-fix-left-last::after, .ant-table-ping-right .ant-table-cell-fix-right-first::after { display: none !important; }
   `;
   var st = document.createElement('style'); st.id = 'hr-mobile-css'; st.textContent = css;
   (document.head || document.documentElement).appendChild(st);
@@ -72,9 +76,10 @@ private const val AUTO_TAMBAH_JS = """
     if (btn && !btn.disabled) { clearInterval(t); btn.click(); return; }
     if (tries > 40) {
       clearInterval(t);
-      if (btn && btn.disabled && !document.getElementById('hr-note')) {
+      var modalOpen = document.querySelector('.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open');
+      if (btn && btn.disabled && !modalOpen && !document.getElementById('hr-note')) {
         var n = document.createElement('div'); n.id = 'hr-note';
-        n.textContent = 'Tombol Tambah tidak aktif: kuota karyawan FPTK ini mungkin sudah terpenuhi atau FPTK belum bisa di-input.';
+        n.textContent = 'Tombol Tambah tidak aktif (kuota sudah penuh). Untuk mengganti karyawan resign, geser tabel ke kanan lalu tekan Replace.';
         n.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#FEF3C7;color:#78350F;padding:12px;border-radius:10px;font:14px sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2)';
         document.body.appendChild(n);
         setTimeout(function(){ n.remove(); }, 8000);

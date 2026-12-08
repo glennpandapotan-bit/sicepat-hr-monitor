@@ -43,6 +43,8 @@ import com.sicepat.hrmonitor.data.isoToDate
 import com.sicepat.hrmonitor.data.prettyKey
 import com.sicepat.hrmonitor.data.str
 import com.sicepat.hrmonitor.data.bool
+import com.sicepat.hrmonitor.data.arr
+import com.sicepat.hrmonitor.data.objects
 
 // ------------------------------------------------------------------ daftar FPTK
 
@@ -170,6 +172,30 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
                 }
             }
         }
+        val resign = f.raw.arr("employees_resign").objects()
+        val dropped = f.raw.arr("employees_dropped").objects()
+        if (resign.isNotEmpty() || dropped.isNotEmpty()) item {
+            SectionCard("Karyawan resign / perlu diganti (${resign.size + dropped.size})") {
+                (resign.map { it to "Resign" } + dropped.map { it to "Dropped" }).forEachIndexed { i, (e, kind) ->
+                    if (i > 0) HorizontalDivider()
+                    Column(Modifier.fillMaxWidth().clickable { onEmployee(e.str("id")) }.padding(vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(e.str("name"), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Badge(kind, Bad)
+                        }
+                        Text(listOf(e.str("nik"), e.str("position.name")).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = Muted)
+                        val extra = listOfNotNull(
+                            e.str("resign_date").takeIf { it.isNotBlank() }?.let { "Resign: ${isoToDate(it).takeIf { d -> d != "-" } ?: it}" },
+                            e.str("phone_number").takeIf { it.isNotBlank() }?.let { "HP: $it" },
+                            e.str("replace_by_name").takeIf { it.isNotBlank() }?.let { "Diganti oleh: $it" }
+                                ?: "Belum ada pengganti",
+                        )
+                        Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Muted)
+                    }
+                }
+            }
+        }
         item {
             SectionCard("Karyawan di FPTK ini (${f.employees.size})") {
                 if (f.employees.isEmpty()) Text("Belum ada karyawan di-input", color = Muted)
@@ -183,6 +209,9 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
                             Text(e.str("name"), fontWeight = FontWeight.SemiBold)
                             Text(listOf(e.str("nik"), e.str("position.name")).filter { it.isNotBlank() }.joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = Muted)
+                            e.str("replace_for_name").takeIf { it.isNotBlank() }?.let {
+                                Text("Pengganti untuk: $it (${e.str("replace_for")})", style = MaterialTheme.typography.bodySmall, color = Info)
+                            }
                         }
                         val st = e.str("status_employee").ifBlank { if (e.bool("is_registered_sunfish")) "REGISTERED" else "BELUM SUNFISH" }
                         Badge(st, if (e.bool("is_registered_sunfish")) Ok else Warn)
