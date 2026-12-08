@@ -1,0 +1,170 @@
+package com.sicepat.hrmonitor.ui
+
+import android.net.Uri
+import android.view.ViewGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.sicepat.hrmonitor.data.HrViewModel
+import com.sicepat.hrmonitor.data.SiteBridge
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector, val title: String)
+
+private val TABS = listOf(
+    Tab("dashboard", "Dashboard", Icons.Default.Dashboard, "Dashboard HR Outsource"),
+    Tab("attendance", "Kehadiran", Icons.Default.EventAvailable, "Kehadiran"),
+    Tab("fptk", "FPTK", Icons.Default.Description, "FPTK"),
+    Tab("employees", "Karyawan", Icons.Default.Badge, "Karyawan OS"),
+    Tab("input", "Input MP", Icons.Default.PersonAdd, "Input Man Power"),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun App(vm: HrViewModel) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route.orEmpty()
+    val needLogin by vm.needLogin.collectAsState()
+    val tab = TABS.firstOrNull { it.route == route }
+
+    fun go(r: String) = nav.navigate(r) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        // WebView tersembunyi pengambil data (harus menempel di layar agar JavaScript berjalan normal)
+        AndroidView(
+            factory = { vm.bridge.webView.also { (it.parent as? ViewGroup)?.removeView(it) } },
+            modifier = Modifier.size(1.dp).alpha(0f),
+        )
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            when {
+                                needLogin -> "Login SSO SiCepat"
+                                tab != null -> tab.title
+                                route.startsWith("fptk/") -> "Detail FPTK"
+                                route.startsWith("employee/") -> "Detail Karyawan"
+                                route.startsWith("official") -> "Form resmi SiCepat"
+                                else -> "SiCepat HR"
+                            }
+                        )
+                    },
+                    navigationIcon = {
+                        if (tab == null && !needLogin) IconButton(onClick = { nav.popBackStack() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali")
+                        }
+                    },
+                    actions = {
+                        if (!needLogin && tab != null) IconButton(onClick = {
+                            when (tab.route) {
+                                "dashboard" -> vm.refreshAll()
+                                "attendance" -> vm.refresh("attendance")
+                                "employees" -> vm.refresh("employees")
+                                else -> vm.refresh("fptk")
+                            }
+                        }) { Icon(Icons.Default.Refresh, "Muat ulang") }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Brand, titleContentColor = Color.White,
+                        navigationIconContentColor = Color.White, actionIconContentColor = Color.White,
+                    ),
+                )
+            },
+            bottomBar = {
+                if (!needLogin && tab != null) NavigationBar {
+                    TABS.forEach { t ->
+                        NavigationBarItem(
+                            selected = t.route == route,
+                            onClick = { go(t.route) },
+                            icon = { Icon(t.icon, null) },
+                            label = { Text(t.label, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFFFDECEF), selectedIconColor = Brand),
+                        )
+                    }
+                }
+            },
+        ) { pad ->
+            Box(Modifier.padding(pad)) {
+                if (needLogin) {
+                    LoginScreen(onLoggedIn = { vm.onLoggedIn() })
+                } else {
+                    NavHost(nav, startDestination = "dashboard") {
+                        composable("dashboard") { DashboardScreen(vm) { go(it) } }
+                        composable("attendance") { AttendanceScreen(vm) }
+                        composable("fptk") { FptkListScreen(vm) { id -> nav.navigate("fptk/${Uri.encode(id)}") } }
+                        composable("employees") { EmployeeListScreen(vm) { id -> nav.navigate("employee/${Uri.encode(id)}") } }
+                        composable("input") {
+                            InputMpScreen(
+                                vm,
+                                onInput = { id -> nav.navigate("official/${Uri.encode(id)}") },
+                                onOpen = { id -> nav.navigate("fptk/${Uri.encode(id)}") },
+                            )
+                        }
+                        composable("fptk/{id}") { e ->
+                            FptkDetailScreen(
+                                vm, e.arguments?.getString("id").orEmpty(),
+                                onInput = { id -> nav.navigate("official/${Uri.encode(id)}") },
+                                onEmployee = { id -> nav.navigate("employee/${Uri.encode(id)}") },
+                            )
+                        }
+                        composable("employee/{id}") { e ->
+                            EmployeeDetailScreen(vm, e.arguments?.getString("id").orEmpty()) { id ->
+                                nav.navigate("fptk/${Uri.encode(id)}")
+                            }
+                        }
+                        composable("official/{fptk}") { e ->
+                            val id = e.arguments?.getString("fptk").orEmpty()
+                            OfficialPage(
+                                url = "${SiteBridge.BASE}/fptk/input-employees/$id",
+                                note = "Form resmi SiCepat untuk FPTK $id. Setelah KIRIM, tekan kembali lalu muat ulang data.",
+                                onClose = {
+                                    nav.popBackStack()
+                                    vm.refresh("fptk")
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
