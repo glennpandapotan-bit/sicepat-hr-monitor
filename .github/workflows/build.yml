@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths-ignore:
       - "scraper/**"
+      - "docs/**"
       - ".github/workflows/sync-sheet.yml"
       - "README.md"
   workflow_dispatch:

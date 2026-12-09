@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>SiCepat HR Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: alat kerja harian HR — tenang, padat, angka dulu.
+   IDEA: papan monitor gudang SiCepat: pita merah di atas, kartu-kartu putih seperti label paket.
+   PICTURE: angka utama + grafik kehadiran harian bertumpuk.
+   COLOUR: merah SiCepat #C8102E dominan di pita, putih, abu hangat; status hijau/kuning/merah.
+   TYPE/LAYOUT: Red Hat Display untuk angka & judul, Red Hat Text untuk isi; kolom tunggal di HP, grid di desktop. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#111317);--card:light-dark(#fff,#1b1e24);--ink:light-dark(#1f2328,#e8eaee);--mut:light-dark(#6b7280,#9aa1ad);--line:light-dark(#e5e7eb,#2b2f37);--chip:light-dark(#f1f2f4,#252a32);--brand:#C8102E;--brand2:#9E0C24;--ok:#16A34A;--warn:#D97706;--bad:#DC2626;--info:#2563EB;--pur:#7C3AED;--sl:#94A3B8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Red Hat Display",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--brand)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;padding:14px max(4vw,14px) 0;position:sticky;top:0;z-index:20}
+.top .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.top h1{margin:0;font-size:20px;flex:1}
+.top small{opacity:.85}
+.ib{background:rgba(255,255,255,.16);border:0;color:#fff;border-radius:10px;min-height:40px;padding:0 14px;cursor:pointer}
+.ib:hover{background:rgba(255,255,255,.26)}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:10px;scrollbar-width:none}
+nav a{flex:none;color:#fff;text-decoration:none;padding:10px 14px;border-radius:10px 10px 0 0;opacity:.85;font-weight:600;font-size:14px}
+nav a.on{background:var(--bg);color:var(--brand);opacity:1}
+@media(max-width:600px){.top h1{font-size:17px}.top small{order:3;width:100%}.ib{min-height:38px;padding:0 10px;font-size:14px}.ib .lbl{display:none}}
+</style>
+<header class="top">
+  <div class="row">
+    <h1>SiCepat HR Monitor</h1>
+    <small id="upd">Belum dimuat</small>
+    <button class="ib" id="btnRefresh" type="button" title="Muat ulang">⟳<span class="lbl"> Muat ulang</span></button>
+    <button class="ib" id="btnSet" type="button" title="Pengaturan">⚙<span class="lbl"> Pengaturan</span></button>
+  </div>
+  <nav id="nav">
+    <a href="#dashboard">Dashboard</a><a href="#kehadiran">Kehadiran</a><a href="#fptk">FPTK</a>
+    <a href="#karyawan">Karyawan</a><a href="#input">Input MP</a><a href="#kandidat">Kandidat</a>
+  </nav>
+</header>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:16px max(3vw,12px) 60px}
+.msg{padding:12px 14px;border-radius:12px;margin-bottom:12px;background:#FEF3C7;color:#78350F}
+.msg.info{background:light-dark(#EFF6FF,#172036);color:light-dark(#1e3a8a,#bfdbfe)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.card{background:var(--card);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card h2{margin:0 0 10px;font-size:13px;color:var(--mut);text-transform:none;letter-spacing:0;display:flex;justify-content:space-between;gap:8px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kpi{background:var(--chip);border-radius:12px;padding:10px}
+.kpi .num{font-size:clamp(20px,3vw,26px);font-weight:700;line-height:1.1}
+.kpi span{font-size:12px;color:var(--mut)}
+.bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--line)}
+.bar i{display:block;height:100%}
+.hrow{margin:6px 0}.hrow div:first-child{display:flex;justify-content:space-between;font-size:13px;gap:8px}
+.hrow b{font-weight:600}
+.stack{display:flex;align-items:flex-end;gap:4px;height:170px;border-bottom:1px solid var(--line)}
+.stack .col{flex:1;display:flex;flex-direction:column-reverse;cursor:pointer;min-width:6px}
+.stack .col i{display:block;width:100%}
+.stack .col.dim{opacity:.35}
+.lbls{display:flex;gap:4px;font-size:11px;color:var(--mut)}.lbls span{flex:1;text-align:center}
+.leg{display:grid;gap:4px;margin-top:10px;font-size:13px}
+.leg div{display:flex;align-items:center;gap:8px}.leg b{margin-left:auto}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+.tools input[type=search],.tools select{min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:0 12px;font-size:16px}
+.tools input[type=search]{flex:1 1 260px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px;scrollbar-width:thin}
+.chip{flex:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 12px;cursor:pointer;font-size:13px;white-space:nowrap}
+.chip.on{background:light-dark(#FDECEF,#3a1219);border-color:var(--brand);color:var(--brand);font-weight:600}
+.list{display:grid;gap:8px}
+.item{background:var(--card);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.item:hover{outline:2px solid light-dark(#FDECEF,#3a1219)}
+.item .t{font-weight:600}.item .s{font-size:12.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .grow{flex:1}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.btn{min-height:40px;border:0;border-radius:10px;padding:0 14px;background:var(--brand);color:#fff;font-weight:600;cursor:pointer}
+.btn.ghost{background:var(--chip);color:var(--ink)}
+.cnt{font-size:13px;color:var(--mut)}
+.empty{padding:40px;text-align:center;color:var(--mut)}
+.prog{height:6px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:6px}.prog i{display:block;height:100%}
+</style>
+<main id="main"><div class="msg info">Memuat…</div></main>
+
+<style>
+.drawer{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:40}
+.drawer.on{display:block}
+.panel{position:absolute;right:0;top:0;bottom:0;width:min(560px,100%);background:var(--card);overflow:auto;padding:18px 18px 40px;box-shadow:-6px 0 24px rgba(0,0,0,.2)}
+.panel h3{margin:0 0 4px;font-size:22px}
+.kv{display:grid;grid-template-columns:minmax(0,40%) minmax(0,60%);gap:6px 12px;font-size:14px;margin-top:10px}
+.kv dt{color:var(--mut)}.kv dd{margin:0;overflow-wrap:anywhere}
+.kv dd.c{cursor:copy}
+.sec{margin-top:16px;font-weight:600}
+.x{float:right}
+dialog{border:0;border-radius:16px;padding:20px;width:min(480px,92vw);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog label{display:block;font-size:13px;color:var(--mut);margin-top:12px}
+dialog input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px;background:var(--bg)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;z-index:60;display:none}
+</style>
+<div class="drawer" id="drawer"><div class="panel" id="panel"></div></div>
+<dialog id="dlg">
+  <h3 style="margin:0">Pengaturan</h3>
+  <p class="cnt">Sama dengan pengaturan di aplikasi Android: URL Apps Script dan token. Disimpan hanya di browser ini.</p>
+  <label for="inUrl">URL Apps Script (…/exec)</label><input id="inUrl" autocomplete="off">
+  <label for="inTok">Token</label><input id="inTok" type="password" autocomplete="off">
+  <p id="dlgMsg" class="cnt"></p>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button class="btn ghost" id="dlgTest" type="button">Uji koneksi</button>
+    <button class="btn" id="dlgSave" type="button">Simpan</button>
+  </div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+// ------------------------------------------------------------------ dasar
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => (Number(n) || 0).toLocaleString('id-ID');
+const ST = {url: '', token: ''};
+try { ST.url = localStorage.getItem('hr.url') || ''; ST.token = localStorage.getItem('hr.token') || ''; } catch (e) {}
+const cache = {};
+const ATT_ORDER = ['Hadir', 'Absen Tidak Lengkap', 'Alfa', 'Cuti', 'Karyawan OFF', '-'];
+const ATT_COL = {'hadir':'var(--ok)','absen tidak lengkap':'var(--warn)','alfa':'var(--bad)','cuti':'var(--info)','karyawan off':'var(--pur)'};
+const attColor = s => ATT_COL[String(s).toLowerCase()] || 'var(--sl)';
+const FPTK_COL = {'completed':'var(--ok)','confirm':'var(--warn)','submit to os':'var(--info)','reject':'var(--bad)','rejected':'var(--bad)'};
+const fptkColor = s => FPTK_COL[String(s).toLowerCase()] || 'var(--sl)';
+const badge = (t, c) => `<span class="badge" style="background:color-mix(in srgb, ${c} 14%, transparent);color:${c}">${esc(t)}</span>`;
+const yes = v => /^(ya|true|1)$/i.test(String(v).trim());
+const dmyKey = s => { const m = String(s).match(/(\d{1,2})-(\d{1,2})-(\d{4})/); return m ? m[3] + m[2].padStart(2,'0') + m[1].padStart(2,'0') : String(s); };
+const dmyShort = s => { const m = String(s).match(/(\d{1,2})-(\d{1,2})-(\d{4})/); if (!m) return s; return new Date(+m[3], +m[2]-1, +m[1]).toLocaleDateString('id-ID', {day:'numeric', month:'short'}); };
+const isoDate = s => { if (!s || String(s).startsWith('0001')) return '-'; const d = new Date(s); return isNaN(d) ? s : d.toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric', timeZone:'Asia/Jakarta'}); };
+function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2200); }
+async function copy(t, label) { try { await navigator.clipboard.writeText(t); toast((label || 'Teks') + ' disalin'); } catch (e) { toast('Gagal menyalin'); } }
+
+async function api(params) {
+  if (!ST.url || !ST.token) throw new Error('Isi URL Apps Script & token di ⚙ Pengaturan.');
+  const u = new URL(ST.url);
+  u.searchParams.set('token', ST.token);
+  Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetch(u.toString());
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Apps Script menolak permintaan');
+  return j;
+}
+async function sheet(name) {
+  if (cache[name]) return cache[name];
+  $('#upd').textContent = 'Memuat ' + name + '…';
+  const j = await api(name === '__kandidat' ? {action: 'kandidatList'} : {action: 'sheet', name});
+  const rows = (j.rows || []).map(r => Object.fromEntries((j.cols || []).map((c, i) => [c, r[i] ?? ''])));
+  cache[name] = rows;
+  $('#upd').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'});
+  return rows;
+}
+
+// ------------------------------------------------------------------ model
+const fptkOf = r => {
+  const quota = +r['quota'] || +r['required_man_power'] || 0, inp = +r['total_inputted_empl'] || 0;
+  const end = r['required_date.end'], exp = end && !end.startsWith('0001') && new Date(end) < new Date();
+  return {r, id: r['fptk_id'], branch: r['branch.branch_name'], city: r['branch.city.city_name'], prov: r['branch.province.province_name'],
+    status: r['request_status'], cat: r['fptk_category.name'] || r['category.name'], req: r['requested_by.name'], start: r['required_date.start'], end,
+    quota, inp, exp, created: r['created_at'],
+    needs: String(r['request_status']).toLowerCase() === 'submit to os' && inp < quota && !exp};
+};
+const empOf = r => ({r, id: r['id'], name: (r['name'] || '').trim(), nik: r['nik'], ktp: String(r['ktp_number'] || '').replace(/\D/g, ''), phone: r['phone_number'],
+  branch: r['branch.branch_name'], pos: r['position.name'], fptk: r['fptk_id'], active: yes(r['is_active']), sunfish: yes(r['is_registered_sunfish']),
+  repl: yes(r['is_replacement'])});
+const fmtEmp = (fptkId, list) => list.map(e => [fptkId, e.nik || '(NIK belum terbit)', e.name, e.branch, e.pos].join('\n')).join('\n\n');
+
+// ------------------------------------------------------------------ drawer
+function openPanel(html) { $('#panel').innerHTML = '<button class="btn ghost x" data-close type="button">Tutup</button>' + html; $('#drawer').classList.add('on'); }
+$('#drawer').addEventListener('click', e => {
+  if (e.target.id === 'drawer' || e.target.closest('[data-close]')) $('#drawer').classList.remove('on');
+  const c = e.target.closest('[data-copy]'); if (c) copy(c.dataset.copy, c.dataset.label);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#drawer').classList.remove('on'); });
+const kv = obj => '<dl class="kv">' + Object.entries(obj).filter(([, v]) => v && String(v).trim() && !String(v).startsWith('0001'))
+  .map(([k, v]) => `<dt>${esc(k)}</dt><dd class="c" data-copy="${esc(v)}" data-label="${esc(k)}">${esc(v)}</dd>`).join('') + '</dl>';
+
+// ------------------------------------------------------------------ views
+const V = {};
+const state = {};
+const main = $('#main');
+const chips = (items, cur, key) => '<div class="chips">' + items.map(([v, label, col]) =>
+  `<button class="chip ${cur === v ? 'on' : ''}" data-k="${key}" data-v="${esc(v ?? '')}" type="button">${col ? `<span class="dot" style="background:${col}"></span> ` : ''}${esc(label)}</button>`).join('') + '</div>';
+main.addEventListener('click', e => {
+  const c = e.target.closest('[data-k][data-v]');
+  if (c) { state[c.dataset.k] = c.dataset.v || null; render(); return; }
+  const cp = e.target.closest('[data-copy]');
+  if (cp) { e.stopPropagation(); copy(cp.dataset.copy, cp.dataset.label); return; }
+  const it = e.target.closest('[data-open]');
+  if (it && V[it.dataset.view]?.open) V[it.dataset.view].open(it.dataset.open);
+});
+main.addEventListener('input', e => { if (e.target.dataset.k) { state[e.target.dataset.k] = e.target.value; clearTimeout(render.t); render.t = setTimeout(() => render(e.target.dataset.k), 200); } });
+main.addEventListener('change', e => { if (e.target.tagName === 'SELECT' && e.target.dataset.k) { state[e.target.dataset.k] = e.target.value || null; render(); } });
+
+V.dashboard = async () => {
+  const [dash, fp, att] = await Promise.all([sheet('Dashboard'), sheet('FPTK'), sheet('Kehadiran')]);
+  const d = dash[dash.length - 1] || {};
+  const f = fp.map(fptkOf), need = f.filter(x => x.needs);
+  const st = {}; f.forEach(x => st[x.status] = (st[x.status] || 0) + 1);
+  const quota = f.reduce((a, x) => a + x.quota, 0), inp = f.reduce((a, x) => a + x.inp, 0);
+  const days = [...new Set(att.map(a => a['TANGGAL']))].sort((a, b) => dmyKey(a) < dmyKey(b) ? -1 : 1);
+  const last = days[days.length - 1];
+  const lastRows = att.filter(a => a['TANGGAL'] === last);
+  const cnt = {}; lastRows.forEach(a => cnt[a['KETERANGAN'] || '-'] = (cnt[a['KETERANGAN'] || '-'] || 0) + 1);
+  const alfa = {}; lastRows.filter(a => /alfa/i.test(a['KETERANGAN'])).forEach(a => alfa[a['BRANCH']] = (alfa[a['BRANCH']] || 0) + 1);
+  const topAlfa = Object.entries(alfa).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const tot = +d['employee.total'] || 0;
+  const unreg = +d['employee.unregistered_sunfish'] || 0;
+  const trend = dash.slice(-48);
+  return `
+    ${unreg ? `<div class="msg">⚠ ${fmt(unreg)} karyawan belum terdaftar di Sunfish.</div>` : ''}
+    ${need.length ? `<div class="msg info">${fmt(need.length)} FPTK perlu input karyawan — <a href="#input">lihat</a></div>` : ''}
+    <div class="grid">
+      <section class="card"><h2>Karyawan outsource <span>${esc(d['Waktu (WIB)'] || '')}</span></h2>
+        <div class="kpis">
+          <div class="kpi"><div class="num">${fmt(tot)}</div><span>Total karyawan</span></div>
+          <div class="kpi"><div class="num" style="color:var(--ok)">${fmt(d['employee.active'])}</div><span>Aktif</span></div>
+          <div class="kpi"><div class="num" style="color:var(--mut)">${fmt(d['employee.inactive'])}</div><span>Inactive</span></div>
+          <div class="kpi"><div class="num">${fmt(d['employee.total_replacement'])}</div><span>Replacement</span></div>
+          <div class="kpi"><div class="num">${fmt(d['employee.total_request_manpower'])}</div><span>Request MP</span></div>
+          <div class="kpi"><div class="num" style="color:${+d['employee.not_yet_inputed'] ? 'var(--warn)' : 'var(--mut)'}">${fmt(d['employee.not_yet_inputed'])}</div><span>Belum di-input</span></div>
+        </div>
+        ${hbar('Registered Sunfish', d['employee.registered_sunfish'], tot, 'var(--ok)')}
+        ${hbar('Unregistered Sunfish', unreg, tot, 'var(--bad)')}
+        ${trend.length > 1 ? `<div class="sec" style="font-size:13px;color:var(--mut)">Karyawan aktif (riwayat sinkron)</div>${spark(trend.map(x => +x['employee.active'] || 0))}` : ''}
+      </section>
+      <section class="card"><h2>FPTK (${fmt(f.length)}) <a href="#fptk">Lihat</a></h2>
+        ${Object.entries(st).sort((a, b) => b[1] - a[1]).map(([k, v]) => hbar(k || '-', v, f.length, fptkColor(k))).join('')}
+        <div class="sec" style="font-size:13px">Pemenuhan man power: ${fmt(inp)} dari ${fmt(quota)} (${quota ? Math.round(inp * 100 / quota) : 0}%)</div>
+        <div class="prog"><i style="width:${quota ? Math.min(100, inp * 100 / quota) : 0}%;background:var(--ok)"></i></div>
+      </section>
+      <section class="card" style="grid-column:1/-1"><h2>Kehadiran ${last ? esc(last) : ''} <a href="#kehadiran">Detail</a></h2>
+        ${days.length ? stackChart(days, att, -1) + legend(cnt) : '<div class="empty">Belum ada data kehadiran.</div>'}
+        ${topAlfa.length ? `<div class="sec" style="font-size:13px;color:var(--mut)">Cabang dengan Alfa terbanyak</div>` + topAlfa.map(([k, v]) => hbar(k, v, topAlfa[0][1], 'var(--bad)')).join('') : ''}
+      </section>
+    </div>`;
+};
+const hbar = (label, v, max, col) => `<div class="hrow"><div><span>${esc(label)}</span><b>${fmt(v)}</b></div><div class="bar"><i style="width:${max ? Math.min(100, (+v || 0) * 100 / max) : 0}%;background:${col}"></i></div></div>`;
+function spark(vals) {
+  const w = 300, h = 60, mn = Math.min(...vals), mx = Math.max(...vals), r = mx - mn || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - 4 - (v - mn) / r * (h - 8)).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:60px"><polyline points="${pts}" fill="none" stroke="var(--brand)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="cnt">${fmt(vals[0])} → ${fmt(vals[vals.length - 1])}</div>`;
+}
+function stackChart(days, att, sel, region) {
+  const by = {};
+  att.forEach(a => { if (region && a['Region'] !== region) return; const k = a['TANGGAL']; (by[k] = by[k] || {})[a['KETERANGAN'] || '-'] = ((by[k] || {})[a['KETERANGAN'] || '-'] || 0) + 1; });
+  const max = Math.max(1, ...days.map(d => Object.values(by[d] || {}).reduce((a, b) => a + b, 0)));
+  return `<div class="stack">${days.map((d, i) => `<div class="col ${sel >= 0 && sel !== i ? 'dim' : ''}" data-k="attDay" data-v="${esc(d)}" title="${esc(d)}">` +
+    ATT_ORDER.map(s => { const v = (by[d] || {})[s] || 0; return v ? `<i style="height:${v * 170 / max}px;background:${attColor(s)}"></i>` : ''; }).join('') + '</div>').join('')}</div>
+    <div class="lbls">${days.map(d => `<span>${esc(String(d).slice(0, 2))}</span>`).join('')}</div>`;
+}
+const legend = cnt => { const t = Object.values(cnt).reduce((a, b) => a + b, 0) || 1;
+  return '<div class="leg">' + ATT_ORDER.concat(Object.keys(cnt).filter(k => !ATT_ORDER.includes(k))).filter(k => cnt[k]).map(k =>
+    `<div><span class="dot" style="background:${attColor(k)}"></span>${esc(k)}<b>${fmt(cnt[k])}</b><span class="cnt" style="width:42px;text-align:right">${Math.round(cnt[k] * 100 / t)}%</span></div>`).join('') + '</div>'; };
+
+V.kehadiran = async () => {
+  const att = await sheet('Kehadiran');
+  const days = [...new Set(att.map(a => a['TANGGAL']))].sort((a, b) => dmyKey(a) < dmyKey(b) ? -1 : 1);
+  if (!days.length) return '<div class="empty">Belum ada data kehadiran. Script sinkron akan mengisinya (riwayat sejak 1 Desember).</div>';
+  const all = state.attDay === '__all';
+  const day = all ? null : (days.includes(state.attDay) ? state.attDay : days[days.length - 1]);
+  let rows = all ? att : att.filter(a => a['TANGGAL'] === day);
+  const regions = [...new Set(rows.map(a => a['Region']).filter(Boolean))].sort();
+  if (state.attReg) rows = rows.filter(a => a['Region'] === state.attReg);
+  const cnt = {}; rows.forEach(a => cnt[a['KETERANGAN'] || '-'] = (cnt[a['KETERANGAN'] || '-'] || 0) + 1);
+  const q = (state.attQ || '').toLowerCase().trim();
+  const shown = rows.filter(a => (!state.attSt || (a['KETERANGAN'] || '-') === state.attSt) && (!q || Object.values(a).join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => (ATT_ORDER.indexOf(a['KETERANGAN']) + 1 || 99) - (ATT_ORDER.indexOf(b['KETERANGAN']) + 1 || 99) || String(a['Employee Name']).localeCompare(b['Employee Name']));
+  state._att = shown;
+  return `
+    ${chips([['__all', 'Semua hari']].concat(days.slice().reverse().map(d => [d, dmyShort(d)])), all ? '__all' : day, 'attDay')}
+    <section class="card" style="margin-bottom:12px"><h2>Tren kehadiran <span>${all ? 'Semua hari (' + days.length + ')' : esc(day)}</span></h2>
+      ${stackChart(days, att, all ? -1 : days.indexOf(day), state.attReg)}${legend(cnt)}</section>
+    <div class="tools"><input type="search" data-k="attQ" value="${esc(state.attQ || '')}" placeholder="Cari nama, no. karyawan, cabang…">
+      ${regions.length > 1 ? `<select data-k="attReg"><option value="">Semua region</option>${regions.map(r => `<option ${state.attReg === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>` : ''}</div>
+    ${chips([[null, 'Semua (' + fmt(rows.length) + ')']].concat(ATT_ORDER.filter(s => cnt[s]).map(s => [s, s + ' (' + fmt(cnt[s]) + ')', attColor(s)])), state.attSt || null, 'attSt')}
+    <div class="cnt">${fmt(shown.length)} baris${shown.length > 500 ? ' (menampilkan 500)' : ''}</div>
+    <div class="list">${shown.slice(0, 500).map((a, i) => `<div class="item" data-view="kehadiran" data-open="${i}"><div class="grow"><div class="t">${esc(a['Employee Name'])}</div>
+      <div class="s">${esc(a['Employee No'])} · ${esc(a['Position'])}</div><div class="s">${all ? esc(dmyShort(a['TANGGAL'])) + ' · ' : ''}${esc(a['BRANCH'])}</div></div>${badge(a['KETERANGAN'] || '-', attColor(a['KETERANGAN']))}</div>`).join('')}</div>`;
+};
+V.kehadiran.open = i => {
+  const a = state._att[+i]; if (!a) return;
+  const hist = (cache['Kehadiran'] || []).filter(x => x['Employee No'] === a['Employee No']).sort((x, y) => dmyKey(x['TANGGAL']) < dmyKey(y['TANGGAL']) ? 1 : -1);
+  openPanel(`<h3>${esc(a['Employee Name'])}</h3><div class="cnt">${esc(a['Employee No'])}</div>${kv(a)}
+    <div class="sec">Riwayat kehadiran</div>${hist.map(h => `<div class="hrow" style="display:flex;justify-content:space-between"><span>${esc(h['TANGGAL'])}</span>${badge(h['KETERANGAN'] || '-', attColor(h['KETERANGAN']))}</div>`).join('')}`);
+};
+
+V.fptk = async () => {
+  const f = (await sheet('FPTK')).map(fptkOf);
+  const st = {}; f.forEach(x => st[x.status] = (st[x.status] || 0) + 1);
+  const cats = [...new Set(f.map(x => x.cat).filter(Boolean))].sort();
+  const q = (state.fQ || '').toLowerCase().trim();
+  const shown = f.filter(x => (!state.fSt || x.status === state.fSt) && (!state.fCat || x.cat === state.fCat) &&
+    (!q || [x.id, x.branch, x.city, x.prov, x.cat, x.req, x.status].join(' ').toLowerCase().includes(q)));
+  return `<div class="tools"><input type="search" data-k="fQ" value="${esc(state.fQ || '')}" placeholder="Cari no. FPTK, cabang, kota, requestor…">
+    ${cats.length > 1 ? `<select data-k="fCat"><option value="">Semua kategori</option>${cats.map(c => `<option ${state.fCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}</div>
+    ${chips([[null, 'Semua (' + fmt(f.length) + ')']].concat(Object.entries(st).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, k + ' (' + v + ')', fptkColor(k)])), state.fSt || null, 'fSt')}
+    <div class="cnt">${fmt(shown.length)} FPTK</div>
+    <div class="list">${shown.map(fptkCard).join('')}</div>`;
+};
+const fptkCard = x => `<div class="item" data-view="fptk" data-open="${esc(x.id)}"><div class="grow"><div class="t">${esc(x.id)} ${x.exp ? badge('Lewat end date', 'var(--sl)') : ''}</div>
+  <div class="s">${esc(x.branch)}</div><div class="s">${esc(x.cat)} · ${isoDate(x.start)} – ${isoDate(x.end)}</div>
+  <div class="prog"><i style="width:${x.quota ? Math.min(100, x.inp * 100 / x.quota) : 0}%;background:${x.inp >= x.quota ? 'var(--ok)' : 'var(--warn)'}"></i></div>
+  <div class="s">${x.inp}/${x.quota} karyawan</div></div>${badge(x.status, fptkColor(x.status))}</div>`;
+V.fptk.open = async id => {
+  const x = (cache['FPTK'] || []).map(fptkOf).find(y => y.id === id); if (!x) return;
+  const emps = (await sheet('Karyawan OS')).map(empOf).filter(e => e.fptk === id);
+  const format = fmtEmp(id, emps);
+  openPanel(`<h3>${esc(id)}</h3><div>${badge(x.status, fptkColor(x.status))} ${x.exp ? badge('Lewat end date', 'var(--sl)') : ''}</div>
+    <div class="kpis" style="margin-top:12px"><div class="kpi"><div class="num">${x.quota}</div><span>Kuota</span></div>
+      <div class="kpi"><div class="num">${x.inp}</div><span>Di-input</span></div><div class="kpi"><div class="num">${esc(x.r['total_submitted_empl'] || 0)}</div><span>Disubmit</span></div></div>
+    <p><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="https://hr-external.sicepat.com/fptk/input-employees/${encodeURIComponent(id)}" target="_blank" rel="noopener">Buka form input resmi ↗</a></p>
+    ${kv({'Cabang': x.branch, 'Kota / Provinsi': [x.city, x.prov].filter(Boolean).join(', '), 'Kategori': x.cat, 'Posisi': x.r['positions_names'],
+      'Periode': isoDate(x.start) + ' – ' + isoDate(x.end), 'Status input': x.r['input_status'], 'Validasi': x.r['validation_status'], 'Requestor': x.req,
+      'Dibuat': isoDate(x.created), 'Catatan Ops': x.r['notes_ops'], 'Catatan HRD': x.r['notes_hrd'], 'Alamat cabang': x.r['branch.address']})}
+    <div class="sec">Karyawan di FPTK ini (${emps.length}) ${emps.length ? `<button class="btn ghost" data-copy="${esc(format)}" data-label="Format" type="button">Salin format semua</button>` : ''}</div>
+    ${emps.map(e => `<div class="hrow" style="display:flex;gap:8px;align-items:center"><div style="flex:1"><b>${esc(e.name)}</b><div class="cnt">${esc(e.nik)} · ${esc(e.pos)}</div></div>
+      ${badge(e.sunfish ? 'Sunfish ✓' : 'Belum Sunfish', e.sunfish ? 'var(--ok)' : 'var(--warn)')}
+      <button class="btn ghost" data-copy="${esc(fmtEmp(id, [e]))}" data-label="Format" type="button">Salin</button></div>`).join('') || '<div class="cnt">Belum ada karyawan.</div>'}`);
+};
+
+V.karyawan = async () => {
+  const list = (await sheet('Karyawan OS')).map(empOf).sort((a, b) => a.name.localeCompare(b.name));
+  const F = {all: ['Semua', () => true], act: ['Aktif', e => e.active], ina: ['Inactive', e => !e.active], nsf: ['Belum Sunfish', e => !e.sunfish], rep: ['Replacement', e => e.repl]};
+  const cur = state.eF || 'all';
+  const pos = Object.entries(list.reduce((m, e) => (e.pos && (m[e.pos] = (m[e.pos] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).slice(0, 15);
+  const q = (state.eQ || '').toLowerCase().trim();
+  const shown = list.filter(e => F[cur][1](e) && (!state.ePos || e.pos === state.ePos) &&
+    (!q || [e.name, e.nik, e.ktp, e.phone, e.branch, e.pos, e.fptk].join(' ').toLowerCase().includes(q)));
+  state._emp = shown;
+  return `<div class="tools"><input type="search" data-k="eQ" value="${esc(state.eQ || '')}" placeholder="Cari nama, NIK, KTP, HP, cabang…">
+    <select data-k="ePos"><option value="">Semua jabatan</option>${pos.map(([p, n]) => `<option value="${esc(p)}" ${state.ePos === p ? 'selected' : ''}>${esc(p)} (${n})</option>`).join('')}</select></div>
+    ${chips(Object.entries(F).map(([k, [l, fn]]) => [k, l + ' (' + fmt(list.filter(fn).length) + ')']), cur, 'eF')}
+    <div class="cnt">${fmt(shown.length)} karyawan${shown.length > 600 ? ' (menampilkan 600)' : ''}</div>
+    <div class="list">${shown.slice(0, 600).map((e, i) => `<div class="item" data-view="karyawan" data-open="${i}"><div class="grow"><div class="t">${esc(e.name)}</div>
+      <div class="s">${esc(e.nik)} · ${esc(e.pos)}</div><div class="s">${esc(e.branch)}</div></div>
+      <div style="display:grid;gap:4px;justify-items:end">${badge(e.active ? 'Aktif' : 'Inactive', e.active ? 'var(--ok)' : 'var(--sl)')}${e.sunfish ? '' : badge('Belum Sunfish', 'var(--bad)')}</div></div>`).join('')}</div>`;
+};
+V.karyawan.open = i => {
+  const e = state._emp[+i]; if (!e) return;
+  const wa = String(e.phone || '').replace(/\D/g, '').replace(/^0/, '62');
+  openPanel(`<h3>${esc(e.name)}</h3><div class="cnt">${esc(e.nik)} · ${esc(e.pos)}</div>
+    <p style="display:flex;gap:8px;flex-wrap:wrap">${e.ktp ? `<button class="btn" data-copy="${esc(e.ktp)}" data-label="KTP" type="button">Salin KTP</button>` : ''}
+    ${wa ? `<a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp ${esc(e.phone)}</a>` : ''}
+    ${e.fptk ? `<button class="btn ghost" data-copy="${esc(fmtEmp(e.fptk, [e]))}" data-label="Format" type="button">Salin format</button>` : ''}</p>
+    ${kv(e.r)}<p class="cnt">Klik nilai mana pun untuk menyalinnya.</p>`);
+};
+
+V.input = async () => {
+  const f = (await sheet('FPTK')).map(fptkOf).filter(x => x.needs).sort((a, b) => String(a.start).localeCompare(b.start));
+  const miss = f.reduce((a, x) => a + Math.max(0, x.quota - x.inp), 0);
+  return `<section class="card" style="margin-bottom:12px"><h2>Perlu input man power</h2>
+    <div class="num" style="font-size:28px;font-weight:700">${fmt(f.length)} FPTK · kurang ${fmt(miss)} karyawan</div>
+    <p class="cnt">Hanya FPTK berstatus Submit to OS yang belum lewat end date. Form input dibuka di website resmi SiCepat (login SSO).
+    Isi otomatis dari Form Respon & unggah foto tersedia di aplikasi Android.</p></section>
+    <div class="list">${f.map(x => `<div class="item" data-view="fptk" data-open="${esc(x.id)}"><div class="grow"><div class="t">${esc(x.id)}</div>
+      <div class="s">${esc(x.branch)}</div><div class="s">Mulai ${isoDate(x.start)} · kurang ${Math.max(0, x.quota - x.inp)} orang</div>
+      <div class="prog"><i style="width:${x.quota ? x.inp * 100 / x.quota : 0}%;background:var(--warn)"></i></div></div>
+      <a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="https://hr-external.sicepat.com/fptk/input-employees/${encodeURIComponent(x.id)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Input ↗</a></div>`).join('') || '<div class="empty">Semua FPTK sudah terpenuhi.</div>'}</div>`;
+};
+
+V.kandidat = async () => {
+  const [list, emps] = await Promise.all([sheet('__kandidat'), sheet('Karyawan OS')]);
+  const joined = new Set(emps.map(e => String(e['ktp_number'] || '').replace(/\D/g, '')).filter(Boolean));
+  const P = {all: ['Semua', null], d0: ['Hari ini', 0], d7: ['7 hari', 6], d30: ['30 hari', 29]};
+  const per = state.kP || 'all';
+  const from = P[per][1] == null ? null : (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - P[per][1]); return d; })();
+  const tm = k => { const m = String(k['Timestamp']).match(/(\d+)\/(\d+)\/(\d{4}) (\d+):(\d+)/); return m ? new Date(+m[3], +m[1] - 1, +m[2], +m[4], +m[5]) : null; };
+  const rows = list.map(k => ({k, ktp: String(k['NIK KTP'] || '').replace(/\D/g, ''), t: tm(k)})).sort((a, b) => (b.t || 0) - (a.t || 0));
+  const pos = Object.entries(rows.reduce((m, r) => (r.k['Posisi'] && (m[r.k['Posisi']] = (m[r.k['Posisi']] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const src = Object.entries(rows.reduce((m, r) => (r.k['Sumber Informasi'] && (m[r.k['Sumber Informasi']] = (m[r.k['Sumber Informasi']] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const q = (state.kQ || '').toLowerCase().trim();
+  const shown = rows.filter(r => (!from || (r.t && r.t >= from)) && (!state.kSh || r.k['Sheet'] === state.kSh) && (!state.kPos || r.k['Posisi'] === state.kPos) &&
+    (!state.kSrc || r.k['Sumber Informasi'] === state.kSrc) && (!state.kSt || (state.kSt === 'new' ? !joined.has(r.ktp) : joined.has(r.ktp))) &&
+    (!q || Object.values(r.k).join(' ').toLowerCase().includes(q)));
+  state._kand = shown; state._joined = joined;
+  const allKtp = [...new Set(shown.map(r => r.ktp).filter(Boolean))].join('\n');
+  return `<div class="tools"><input type="search" data-k="kQ" value="${esc(state.kQ || '')}" placeholder="Cari nama, KTP, HP, area, rekruter…">
+    <select data-k="kPos"><option value="">Semua posisi</option>${pos.map(([p, n]) => `<option value="${esc(p)}" ${state.kPos === p ? 'selected' : ''}>${esc(p)} (${n})</option>`).join('')}</select>
+    <select data-k="kSrc"><option value="">Semua sumber info</option>${src.map(([p, n]) => `<option value="${esc(p)}" ${state.kSrc === p ? 'selected' : ''}>${esc(p)} (${n})</option>`).join('')}</select></div>
+    ${chips(Object.entries(P).map(([k, [l]]) => [k, l]), per, 'kP')}
+    ${chips([[null, 'Semua status'], ['new', 'Belum jadi karyawan'], ['join', 'Sudah karyawan']], state.kSt || null, 'kSt')}
+    ${chips([[null, 'Kandidat + PTU'], ['Kandidat', 'Kandidat'], ['Kandidat PTU', 'Kandidat PTU']], state.kSh || null, 'kSh')}
+    <div class="tools"><span class="cnt" style="flex:1">${fmt(shown.length)} kandidat dari ${fmt(rows.length)}</span>
+      <button class="btn" data-copy="${esc(allKtp)}" data-label="${fmt(allKtp ? allKtp.split('\n').length : 0)} KTP" type="button">Salin semua KTP</button></div>
+    <div class="list">${shown.slice(0, 800).map((r, i) => `<div class="item" data-view="kandidat" data-open="${i}"><div class="grow">
+      <div class="t">${esc(r.k['Nama lengkap'] || '(tanpa nama)')} ${joined.has(r.ktp) ? badge('Karyawan', 'var(--ok)') : ''}</div>
+      <div class="mono">${esc(r.ktp || 'KTP kosong')}</div><div class="s">${esc([r.k['Posisi'], r.k['Area Penempatan 1']].filter(Boolean).join(' · '))}</div>
+      <div class="s">${esc(r.k['Timestamp'])} · ${esc(r.k['Sheet'])}</div></div>
+      ${r.ktp ? `<button class="btn ghost" data-copy="${esc(r.ktp)}" data-label="KTP" type="button">Salin KTP</button>` : ''}</div>`).join('')}</div>
+    ${shown.length > 800 ? '<p class="cnt">Menampilkan 800 teratas. "Salin semua KTP" tetap menyalin semuanya.</p>' : ''}`;
+};
+V.kandidat.open = i => {
+  const r = state._kand[+i]; if (!r) return;
+  const wa = String(r.k['Nomor whatsapp'] || '').replace(/\D/g, '').replace(/^0/, '62');
+  openPanel(`<h3>${esc(r.k['Nama lengkap'] || '(tanpa nama)')}</h3><div class="cnt">${esc(r.k['Sheet'])} · ${esc(r.k['Timestamp'])}</div>
+    ${state._joined.has(r.ktp) ? badge('Sudah jadi karyawan OS', 'var(--ok)') : ''}
+    <p style="display:flex;gap:8px;flex-wrap:wrap">${r.ktp ? `<button class="btn" data-copy="${esc(r.ktp)}" data-label="KTP" type="button">Salin KTP</button>` : ''}
+    ${wa ? `<a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>
+    ${kv(r.k)}<p class="cnt">Klik nilai mana pun untuk menyalinnya.</p>`);
+};
+
+// ------------------------------------------------------------------ routing & render
+const ROUTES = ['dashboard', 'kehadiran', 'fptk', 'karyawan', 'input', 'kandidat'];
+const route = () => ROUTES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
+let busy = 0;
+async function render(focusKey) {
+  const r = route();
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + r));
+  if (!ST.url || !ST.token) {
+    main.innerHTML = `<div class="msg info">Isi <b>URL Apps Script</b> dan <b>token</b> (sama dengan di aplikasi Android) lewat ⚙ Pengaturan untuk menampilkan data.</div>`;
+    return;
+  }
+  const my = ++busy;
+  if (!main.firstElementChild || main.dataset.view !== r) main.innerHTML = '<div class="msg info">Memuat data…</div>';
+  try {
+    const html = await V[r]();
+    if (my !== busy) return;
+    main.dataset.view = r;
+    main.innerHTML = html;
+    if (focusKey) { const el = main.querySelector(`[data-k="${focusKey}"]`); if (el && el.tagName === 'INPUT') { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+  } catch (e) {
+    main.innerHTML = `<div class="msg">Gagal memuat: ${esc(e.message)}</div>`;
+    $('#upd').textContent = 'Gagal memuat';
+  }
+}
+window.addEventListener('hashchange', () => render());
+$('#btnRefresh').onclick = () => { Object.keys(cache).forEach(k => delete cache[k]); main.dataset.view = ''; render(); };
+
+const dlg = $('#dlg');
+$('#btnSet').onclick = () => { $('#inUrl').value = ST.url; $('#inTok').value = ST.token; $('#dlgMsg').textContent = ''; dlg.showModal(); };
+function saveSet() {
+  ST.url = $('#inUrl').value.trim(); ST.token = $('#inTok').value.trim();
+  try { localStorage.setItem('hr.url', ST.url); localStorage.setItem('hr.token', ST.token); } catch (e) {}
+}
+$('#dlgTest').onclick = async () => {
+  saveSet(); $('#dlgMsg').textContent = 'Menguji…';
+  try { await api({action: 'kandidat', q: 'zzzz-tes'}); $('#dlgMsg').textContent = '✓ Terhubung'; } catch (e) { $('#dlgMsg').textContent = '✗ ' + e.message; }
+};
+$('#dlgSave').onclick = () => { saveSet(); dlg.close(); Object.keys(cache).forEach(k => delete cache[k]); main.dataset.view = ''; render(); };
+
+if (!ST.url || !ST.token) $('#btnSet').click();
+render();
+}
+</script>
+</body>
+</html>

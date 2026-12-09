@@ -6,7 +6,7 @@ browser tanpa layar (Playwright), login memakai akun Anda, lalu mengambil data
 yang dimuat oleh website itu sendiri:
 
   - Dashboard          → tab "Dashboard"           (ditambah 1 baris tiap jalan = riwayat)
-  - Report Kehadiran   → tab "Kehadiran Hari Ini"  (ditimpa, tanggal hari ini WIB)
+  - Report Kehadiran   → tab "Kehadiran"           (riwayat sejak 1 Des; hari ini & kemarin diperbarui)
   - Daftar FPTK - OS   → tab "FPTK"                (ditimpa, semua halaman)
   - Daftar Karyawan-OS → tab "Karyawan OS"         (ditimpa, semua halaman)
   - status tiap jalan  → tab "Log"
@@ -29,7 +29,7 @@ import re
 import sys
 import time
 import traceback
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
@@ -39,6 +39,8 @@ from playwright.sync_api import Route, sync_playwright
 BASE = "https://hr-external.sicepat.com"
 WIB = ZoneInfo("Asia/Jakarta")
 PAGE_SIZE = 100
+ATTENDANCE_START = date(2026, 12, 1)   # riwayat kehadiran disimpan mulai tanggal ini
+MAX_ATT_DAYS_PER_RUN = 10             # batasi agar satu kali jalan tidak terlalu lama
 MAX_PAGES = 200
 
 USER = os.environ.get("SICEPAT_USERNAME", "")
@@ -366,8 +368,11 @@ def get_paged_list(page, path: str, api_fragment: str) -> list[dict]:
     return recs
 
 
-def get_attendance_today(page) -> tuple[list[str], list[list]]:
-    """Report Kehadiran memakai dashboard Metabase; ambil hasil query kartunya."""
+def get_attendance(page, days: list[date]) -> tuple[list[str], list[list]]:
+    """
+    Report Kehadiran memakai dashboard Metabase; ambil hasil query kartunya per tanggal
+    (Metabase membatasi 2.000 baris per query, jadi satu tanggal per query).
+    """
     cards: list[dict] = []
 
     def on_response(resp):
@@ -381,44 +386,75 @@ def get_attendance_today(page) -> tuple[list[str], list[list]]:
             except Exception:
                 pass
 
+    headers: list[str] = []
+    all_rows: list[list] = []
     page.context.on("response", on_response)
     try:
         page.goto(f"{BASE}/report-attendance", wait_until="domcontentloaded")
         page.wait_for_load_state("networkidle", timeout=30000)
-        today = datetime.now(WIB).strftime("%Y-%m-%d")
         rng = page.locator(".ant-picker-range").first
         rng.wait_for(state="visible", timeout=30000)
-        start = rng.locator("input").nth(0)
-        end = rng.locator("input").nth(1)
-        start.click()
-        start.fill(today)
-        start.press("Enter")
-        end.click()
-        end.fill(today)
-        end.press("Enter")
-        page.keyboard.press("Escape")
-        page.get_by_role("button", name=re.compile("Tampilkan", re.I)).first.click()
+        for day in days:
+            cards.clear()
+            ds = day.strftime("%Y-%m-%d")
+            want = day.strftime("%d-%m-%Y")
+            start = rng.locator("input").nth(0)
+            end = rng.locator("input").nth(1)
+            start.click(); start.fill(ds); start.press("Enter")
+            end.click(); end.fill(ds); end.press("Enter")
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name=re.compile("Tampilkan", re.I)).first.click()
 
-        deadline = time.time() + 90
-        while not cards and time.time() < deadline:
-            page.wait_for_timeout(1000)
-        page.wait_for_timeout(4000)  # beri waktu kartu lain selesai
+            deadline = time.time() + 90
+            match = None
+            while time.time() < deadline and match is None:
+                page.wait_for_timeout(1000)
+                for d in cards:
+                    names = [c.get("display_name") or c.get("name") or "" for c in d.get("cols", [])]
+                    if not any(n.upper() == "KETERANGAN" for n in names):
+                        continue
+                    rows = d.get("rows", [])
+                    if not rows or str(rows[0][0]) == want:
+                        match = d
+                        break
+            if match is None:
+                raise RuntimeError(f"report-attendance: data {want} tidak dimuat")
+            cols = match["cols"]
+            hdr = [c.get("display_name") or c.get("name") or f"kolom{i+1}" for i, c in enumerate(cols)]
+            names = [c.get("name") or h for c, h in zip(cols, hdr)]
+            if not headers:
+                headers = hdr
+            for r in match["rows"]:
+                all_rows.append([
+                    mask(v) if (MASK and v not in (None, "") and is_pii(n)) else cell(v)
+                    for v, n in zip(r, names)
+                ])
     finally:
         page.context.remove_listener("response", on_response)
+    return headers, all_rows
 
-    if not cards:
-        raise RuntimeError("report-attendance: data Metabase tidak dimuat")
-    d = max(cards, key=lambda c: len(c.get("rows", [])))
-    cols = d["cols"]
-    headers = [c.get("display_name") or c.get("name") or f"kolom{i+1}" for i, c in enumerate(cols)]
-    names = [c.get("name") or h for c, h in zip(cols, headers)]
-    rows = []
-    for r in d["rows"]:
-        rows.append([
-            mask(v) if (MASK and v not in (None, "") and is_pii(n)) else cell(v)
-            for v, n in zip(r, names)
-        ])
-    return headers, rows
+
+def attendance_days_to_fetch() -> list[date]:
+    """Tanggal yang belum ada di tab Kehadiran, ditambah hari ini & kemarin (data masih bisa berubah)."""
+    today = datetime.now(WIB).date()
+    have: set[str] = set()
+    known = False
+    try:
+        r = requests.get(WEBHOOK, params={"token": TOKEN, "action": "attDates"}, timeout=60).json()
+        if isinstance(r.get("dates"), list):
+            have = set(r["dates"])
+            known = True
+    except Exception:
+        pass
+    if not known:            # Apps Script versi lama: ambil hari ini saja
+        return [today]
+    days, d = [], ATTENDANCE_START
+    while d <= today:
+        if d.strftime("%d-%m-%Y") not in have or d >= today - timedelta(days=1):
+            days.append(d)
+        d += timedelta(days=1)
+    # yang terbaru dulu, dibatasi per jalan; sisanya diambil pada jalan berikutnya
+    return sorted(days, reverse=True)[:MAX_ATT_DAYS_PER_RUN]
 
 
 # ---------------------------------------------------------------- Sheet
@@ -463,6 +499,8 @@ def main() -> int:
     log = {"waktu": stamp, "status": "OK", "detail": []}
     login_failed = False
 
+    att_days = attendance_days_to_fetch()
+
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         ctx = browser.new_context(locale="id-ID", timezone_id="Asia/Jakarta",
@@ -476,7 +514,7 @@ def main() -> int:
                 ("Dashboard", lambda: get_dashboard(page)),
                 ("FPTK", lambda: get_paged_list(page, "/fptk/list", "/employee-fulfillment/fptk")),
                 ("Karyawan OS", lambda: get_paged_list(page, "/input-employee/list", "/employee-fulfillment/employees")),
-                ("Kehadiran Hari Ini", lambda: get_attendance_today(page)),
+                ("Kehadiran", lambda: get_attendance(page, att_days)),
             ]
             for name, fn in steps:
                 try:
@@ -486,11 +524,19 @@ def main() -> int:
                         tables.append({"sheet": "Dashboard", "mode": "append",
                                        "headers": headers, "rows": [[stamp] + [cell(v) for v in res.values()]]})
                         log["detail"].append("Dashboard: 1")
-                    elif name == "Kehadiran Hari Ini":
+                    elif name == "Kehadiran":
                         headers, rows = res
-                        tables.append({"sheet": name, "mode": "replace", "headers": headers, "rows": rows})
-                        log["detail"].append(f"{name}: {len(rows)}")
+                        tables.append({"sheet": "Kehadiran", "mode": "upsert", "key": "TANGGAL",
+                                       "keys": [d.strftime("%d-%m-%Y") for d in att_days],
+                                       "headers": headers, "rows": rows})
+                        log["detail"].append(f"Kehadiran: {len(att_days)} hari, {len(rows)} baris")
                     else:
+                        if name == "FPTK":
+                            for f in res:   # kuota sebenarnya = jumlah man_power semua posisi
+                                pos = f.get("positions") or []
+                                f["quota"] = sum(int(p.get("man_power") or 0) for p in pos if isinstance(p, dict)) \
+                                    or f.get("required_man_power") or 0
+                                f["positions_names"] = ", ".join(str(p.get("name", "")) for p in pos if isinstance(p, dict))
                         headers, rows = to_table(res)
                         tables.append({"sheet": name, "mode": "replace", "headers": headers, "rows": rows})
                         log["detail"].append(f"{name}: {len(rows)}")

@@ -41,6 +41,8 @@ function doGet(e) {
   if (e.parameter.action === 'kandidat') return out_(kandidat_(e.parameter));
   if (e.parameter.action === 'file') return out_(kandidatFile_(e.parameter));
   if (e.parameter.action === 'kandidatList') return out_(kandidatList_());
+  if (e.parameter.action === 'sheet') return out_(sheetData_(e.parameter));
+  if (e.parameter.action === 'attDates') return out_(attDates_());
   const sh = settings_();
   const status = String(sh.getRange('B1').getValue()).trim().toUpperCase();
   return out_({ ok: true, paused: status === 'JEDA' });
@@ -69,7 +71,24 @@ function doPost(e) {
         return row;
       });
 
-      if (t.mode === 'append') {
+      if (t.mode === 'upsert') {
+        // Ganti baris yang kolom kuncinya (mis. TANGGAL) ada di t.keys, simpan baris lain (riwayat)
+        const keyIdx = headers.indexOf(t.key);
+        const drop = {};
+        (t.keys || []).forEach(function (k) { drop[String(k)] = 1; });
+        let keep = [];
+        if (sh.getLastRow() > 1 && keyIdx >= 0) {
+          keep = sh.getRange(2, 1, sh.getLastRow() - 1, width).getDisplayValues()
+            .filter(function (r) { return !drop[String(r[keyIdx])]; });
+        }
+        const all = [headers].concat(keep).concat(rows);
+        sh.clearContents();
+        ensureSize_(sh, all.length, width);
+        const rng = sh.getRange(1, 1, all.length, width);
+        rng.setNumberFormat('@');          // simpan sebagai teks (tanggal tidak diubah Sheets)
+        rng.setValues(all);
+        sh.getRange(1, 1, 1, width).setFontWeight('bold').setBackground('#FDECEF');
+      } else if (t.mode === 'append') {
         if (sh.getLastRow() === 0) {
           sh.appendRow(headers);
           sh.getRange(1, 1, 1, width).setFontWeight('bold').setBackground('#FDECEF');
@@ -216,4 +235,31 @@ function kandidatList_() {
     }
   });
   return { ok: true, cols: ['Sheet'].concat(KANDIDAT_LIST_COLS), rows: rows };
+}
+
+// ---------------------------------------------------------------- Data untuk website (baca tab Sheet ini)
+const WEB_SHEETS = ['Dashboard', 'FPTK', 'Karyawan OS', 'Kehadiran', 'Log'];
+
+/** ?action=sheet&name=FPTK → {cols, rows} isi satu tab (teks seperti yang tampil). */
+function sheetData_(p) {
+  const name = String(p.name || '');
+  if (WEB_SHEETS.indexOf(name) < 0) return { ok: false, error: 'tab tidak dikenal' };
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh || sh.getLastRow() < 1) return { ok: true, cols: [], rows: [] };
+  const v = sh.getDataRange().getDisplayValues();
+  return { ok: true, cols: v[0], rows: v.slice(1).filter(function (r) { return r.join('') !== ''; }),
+           updated: sh.getParent().getLastUpdated ? String(sh.getParent().getLastUpdated()) : '' };
+}
+
+/** ?action=attDates → daftar tanggal yang sudah ada di tab Kehadiran (untuk script sinkron). */
+function attDates_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Kehadiran');
+  if (!sh || sh.getLastRow() < 2) return { ok: true, dates: [] };
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+  const i = head.indexOf('TANGGAL');
+  if (i < 0) return { ok: true, dates: [] };
+  const vals = sh.getRange(2, i + 1, sh.getLastRow() - 1, 1).getDisplayValues();
+  const seen = {};
+  vals.forEach(function (r) { if (r[0]) seen[r[0]] = 1; });
+  return { ok: true, dates: Object.keys(seen) };
 }
