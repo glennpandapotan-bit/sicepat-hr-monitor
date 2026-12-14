@@ -16,10 +16,16 @@ class NonaktifSettings(context: Context) {
     var alasan: String
         get() = p.getString("alasan", "Replacement").orEmpty()
         set(v) = p.edit().putString("alasan", v.trim()).apply()
-    /** "today" = tanggal hari ini, "yesterday" = kemarin */
-    var tanggal: String
-        get() = p.getString("tanggal", "today").orEmpty()
-        set(v) = p.edit().putString("tanggal", v).apply()
+    var keterangan: String
+        get() = p.getString("ket", DEFAULT_KET).orEmpty()
+        set(v) = p.edit().putString("ket", v.trim().ifBlank { DEFAULT_KET }).apply()
+
+    /** Wilayah yang pernah dipakai per cabang (mengalahkan tebakan dari provinsi). */
+    fun wilayahLearned(branch: String): String =
+        if (branch.isBlank()) "" else p.getString("wil:" + branch.uppercase(), "").orEmpty()
+    fun learnWilayah(branch: String, wilayah: String) {
+        if (branch.isNotBlank() && wilayah.isNotBlank()) p.edit().putString("wil:" + branch.uppercase(), wilayah).apply()
+    }
 
     /** Pengajuan yang dikirim dari aplikasi ini (terbaru di depan). */
     fun submitted(): List<Pengajuan> {
@@ -48,6 +54,8 @@ class NonaktifSettings(context: Context) {
         p.edit().putString("submitted", arr.toString()).apply()
     }
 }
+
+const val DEFAULT_KET = "Kandidat replacement sudah di gerai, mohon nonaktif hari ini"
 
 class Pengajuan(val nik: String, val nama: String, val kategori: String, val time: Long)
 
