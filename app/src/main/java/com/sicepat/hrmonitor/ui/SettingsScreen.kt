@@ -25,14 +25,20 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sicepat.hrmonitor.data.KandidatApi
 import com.sicepat.hrmonitor.data.KandidatSettings
+import com.sicepat.hrmonitor.data.NonaktifSettings
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(settings: KandidatSettings, onDone: () -> Unit) {
+fun SettingsScreen(settings: KandidatSettings, nonaktif: NonaktifSettings, onDone: () -> Unit) {
     var url by remember { mutableStateOf(settings.url) }
     var token by remember { mutableStateOf(settings.token) }
     var status by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var picNik by remember { mutableStateOf(nonaktif.picNik) }
+    var picHp by remember { mutableStateOf(nonaktif.picHp) }
+    var alasan by remember { mutableStateOf(nonaktif.alasan) }
+    var tanggal by remember { mutableStateOf(nonaktif.tanggal) }
+    fun saveNonaktif() { nonaktif.picNik = picNik; nonaktif.picHp = picHp; nonaktif.alasan = alasan.ifBlank { "Replacement" }; nonaktif.tanggal = tanggal }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -67,8 +73,34 @@ fun SettingsScreen(settings: KandidatSettings, onDone: () -> Unit) {
                     testing = false
                 }
             }) { Text("Uji koneksi") }
-            Button(onClick = { settings.url = url; settings.token = token; onDone() }) { Text("Simpan") }
+            Button(onClick = { settings.url = url; settings.token = token; saveNonaktif(); onDone() }) { Text("Simpan") }
         }
         status?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+
+        SectionCard("Form penonaktifan (isi otomatis)") {
+            Text(
+                "Dipakai untuk mengisi otomatis Form Penonaktifan Karyawan/Mitra. Nama PIC terisi sendiri oleh form dari NIK PIC.",
+                style = MaterialTheme.typography.bodySmall, color = Muted,
+            )
+        }
+        OutlinedTextField(
+            value = picNik, onValueChange = { picNik = it.trim() }, singleLine = true,
+            label = { Text("NIK PIC (pengaju)") }, modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = picHp, onValueChange = { picHp = it.filter { c -> c.isDigit() } }, singleLine = true,
+            label = { Text("Nomor HP PIC (contoh 8123…)") }, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone),
+        )
+        OutlinedTextField(
+            value = alasan, onValueChange = { alasan = it }, singleLine = true,
+            label = { Text("Alasan bawaan (harus sama dengan pilihan di form)") }, modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Tanggal resign bawaan (jika tidak ada di data karyawan)", style = MaterialTheme.typography.bodySmall, color = Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Hari ini", tanggal == "today") { tanggal = "today" }
+            Chip("Kemarin", tanggal == "yesterday") { tanggal = "yesterday" }
+        }
+        Button(onClick = { saveNonaktif(); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Simpan pengaturan penonaktifan") }
     }
 }

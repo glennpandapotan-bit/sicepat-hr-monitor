@@ -43,6 +43,7 @@ function doGet(e) {
   if (e.parameter.action === 'kandidatList') return out_(kandidatList_());
   if (e.parameter.action === 'sheet') return out_(sheetData_(e.parameter));
   if (e.parameter.action === 'attDates') return out_(attDates_());
+  if (e.parameter.action === 'resign') return out_(resign_(e.parameter));
   const sh = settings_();
   const status = String(sh.getRange('B1').getValue()).trim().toUpperCase();
   return out_({ ok: true, paused: status === 'JEDA' });
@@ -262,4 +263,46 @@ function attDates_() {
   const seen = {};
   vals.forEach(function (r) { if (r[0]) seen[r[0]] = 1; });
   return { ok: true, dates: Object.keys(seen) };
+}
+
+// ---------------------------------------------------------------- Status penonaktifan (Spreadsheet "Hasil dari Spreadsheet Form", tab Resign)
+// Kolom P "Status Keterangan": Done = NIK sudah dinonaktifkan, Reject = ditolak, kosong/Pilih = belum diproses.
+const RESIGN_SS_ID = '1aLTaJLez5tVLL0AVwi3D8G-9nfpreHxtHm0bkeVD1gQ';
+const RESIGN_TAB = 'Resign';
+const RESIGN_RECENT_ROWS = 4000; // ± 4 bulan terakhir
+
+function resignSheet_() { return SpreadsheetApp.openById(RESIGN_SS_ID).getSheetByName(RESIGN_TAB); }
+
+/** Kolom yang dikirim: Waktu, Wilayah, NIK, Nama, Jenis, Tgl Resign, Alasan, Jabatan, Kategori, Status */
+function resignRow_(r) {
+  return [r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[12], r[13], r[15] === 'Pilih' ? '' : r[15]];
+}
+
+/**
+ * ?action=resign            → pengajuan terbaru (± 4 bulan)
+ * ?action=resign&nik=A,B,C  → pengajuan terakhir untuk NIK tersebut (di seluruh sheet)
+ */
+function resign_(p) {
+  const sh = resignSheet_();
+  if (!sh) return { ok: false, error: 'tab Resign tidak ditemukan' };
+  const cols = ['Waktu', 'Wilayah', 'NIK', 'Nama', 'Jenis', 'Tanggal Resign', 'Alasan', 'Jabatan', 'Kategori', 'Status'];
+  // Kolom P berisi "Pilih" sampai bawah, jadi baris data terakhir dicari dari kolom A (Timestamp)
+  const colA = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
+  let last = colA.length;
+  while (last > 2 && colA[last - 1][0] === '') last--;
+  if (last < 3) return { ok: true, cols: cols, rows: [] };
+  if (p.nik) {
+    const niks = String(p.nik).split(',').map(function (s) { return s.trim(); }).filter(String).slice(0, 100);
+    const rows = [];
+    niks.forEach(function (nik) {
+      const hits = sh.getRange(3, 3, Math.max(1, last - 2), 1).createTextFinder(nik).matchEntireCell(true).findAll();
+      if (!hits.length) return;
+      const r = hits[hits.length - 1].getRow();
+      rows.push(resignRow_(sh.getRange(r, 1, 1, 16).getDisplayValues()[0]));
+    });
+    return { ok: true, cols: cols, rows: rows };
+  }
+  const start = Math.max(3, last - RESIGN_RECENT_ROWS + 1);
+  const v = sh.getRange(start, 1, last - start + 1, 16).getDisplayValues();
+  return { ok: true, cols: cols, rows: v.filter(function (r) { return r[0] && r[2]; }).map(resignRow_) };
 }

@@ -135,7 +135,7 @@ private fun EmployeeCard(e: Employee, onClick: () -> Unit) {
 }
 
 @Composable
-fun EmployeeDetailScreen(vm: HrViewModel, id: String, onFptk: (String) -> Unit, onNonaktif: () -> Unit = {}) {
+fun EmployeeDetailScreen(vm: HrViewModel, id: String, onFptk: (String) -> Unit, onNonaktif: (String) -> Unit = {}) {
     val list by vm.employees.collectAsState()
     val fptkList by vm.fptk.collectAsState()
     // karyawan bisa dibuka dari daftar karyawan atau dari detail FPTK
@@ -159,14 +159,7 @@ fun EmployeeDetailScreen(vm: HrViewModel, id: String, onFptk: (String) -> Unit, 
                 }
                 if (e.active) {
                     Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = {
-                        // Form penonaktifan ada di halaman lain (Apps Script), jadi data disalin agar tinggal ditempel
-                        val teks = listOf(e.name, e.nik, e.ktp, e.position, e.branch).filter { it.isNotBlank() }.joinToString(" · ")
-                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Data karyawan", teks))
-                        android.widget.Toast.makeText(ctx, "Nama, NIK & cabang disalin. Tempel di form penonaktifan.", android.widget.Toast.LENGTH_LONG).show()
-                        onNonaktif()
-                    }) {
+                    OutlinedButton(onClick = { onNonaktif(e.nik) }) {
                         Icon(Icons.Default.PersonRemove, null); Spacer(Modifier.width(6.dp)); Text("Ajukan penonaktifan")
                     }
                 }
