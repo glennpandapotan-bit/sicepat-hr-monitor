@@ -84,14 +84,19 @@ private fun formScript(prefillNik: String): String = """
     return true;
   }
   function ts(id){ var el = $(id); return el && el.tomselect; }
-  function setTs(id, v, tries){
+  /** Pilih opsi TomSelect (menunggu opsinya dimuat). Tidak menimpa pilihan yang sudah ada. cb(berhasil) */
+  function setTs(id, v, tries, cb){
     var t = ts(id);
+    if (t && t.getValue()) { cb && cb(true); return; }
     if (t && v) {
-      if (t.getValue()) return;
-      var key = Object.keys(t.options).filter(function(k){ return k.toLowerCase() === v.toLowerCase(); })[0];
-      if (key) { t.setValue(key); return; }
+      var lv = v.toLowerCase();
+      var keys = Object.keys(t.options);
+      var key = keys.filter(function(k){ return k.toLowerCase() === lv; })[0] ||
+                keys.filter(function(k){ return k && (k.toLowerCase().indexOf(lv) >= 0 || lv.indexOf(k.toLowerCase()) >= 0); })[0];
+      if (key && !t.isDisabled) { t.setValue(key); cb && cb(true); return; }
     }
-    if ((tries || 0) < 40) setTimeout(function(){ setTs(id, v, (tries || 0) + 1); }, 500);
+    if (!v || (tries || 0) >= 40) { cb && cb(false); return; }
+    setTimeout(function(){ setTs(id, v, (tries || 0) + 1, cb); }, 400);
   }
   function note(text){
     var n = $('hr-note');
@@ -111,22 +116,44 @@ private fun formScript(prefillNik: String): String = """
     asked = nik;
     post({type:'nik', nik:nik, kategori:(ts('ktgr1') && ts('ktgr1').getValue()) || ''});
   }
+  function val(id){ return (($(id) || {}).value || '').trim(); }
+  /** Setelah Jenis dipilih, form mengosongkan Nama & Jabatan lalu mencarinya lagi dari NIK. Tunggu hasilnya. */
+  function afterLookup(d, tries){
+    var tj = ts('d3');
+    if (!val('d2') && (tries || 0) < 25) { setTimeout(function(){ afterLookup(d, (tries || 0) + 1); }, 400); return; }
+    if (tj && !tj.getValue() && d.jabatan) setTs('d3', d.jabatan, 0, function(ok){ report(d, ok ? 'Jabatan' : ''); });
+    else report(d, tj && tj.getValue() ? 'Jabatan' : '');
+  }
+  function report(d, extra){
+    var miss = [];
+    if (!val('wilayah')) miss.push('Wilayah');
+    if (!val('jenis')) miss.push('Jenis Karyawan');
+    if (!val('d2')) miss.push('Nama (NIK tidak ditemukan di sistem HR)');
+    if (!val('d3')) miss.push('Jabatan');
+    if (!val('d10')) miss.push('No HP karyawan');
+    note((miss.length ? '⚠ Masih perlu diisi: ' + miss.join(', ') + '. ' : '✓ Semua data terisi otomatis. ') +
+      'Lampirkan dokumen, centang konfirmasi, lalu Kirim.');
+  }
   HrNonaktif.onmessage = function(ev){
     var d; try { d = JSON.parse(ev.data); } catch(e) { return; }
-    if (d.type !== 'fill' || ($('d1').value || '').trim() !== d.nik) return;
-    var done = [];
-    if (setVal($('d10'), d.hp)) done.push('No HP');
-    if (setVal($('d4'), d.tanggal)) done.push('Tanggal');
-    if (d.alasan) { setTs('d5', d.alasan, 0); done.push('Alasan'); }
-    if (setVal($('d6'), d.ket)) done.push('Keterangan');
-    if (setVal($('d7'), d.picNik)) { $('d7').dispatchEvent(new Event('blur')); done.push('PIC'); }
+    if (d.type !== 'fill' || val('d1') !== d.nik) return;
+    setVal($('d10'), d.hp);
+    setVal($('d4'), d.tanggal);
+    setVal($('d6'), d.ket);
+    if (setVal($('d7'), d.picNik)) $('d7').dispatchEvent(new Event('blur'));
     setVal($('d9'), d.picHp);
-    var miss = [];
-    if (!d.hp && !($('d10').value || '').trim()) miss.push('No HP karyawan');
-    if (!d.picNik && !($('d7').value || '').trim()) miss.push('NIK PIC (isi sekali di Pengaturan aplikasi)');
-    note('✓ Diisi otomatis: ' + (done.join(', ') || '-') + '. ' +
-      (miss.length ? 'Masih perlu: ' + miss.join(', ') + '. ' : '') +
-      'Tinggal lampirkan dokumen, centang konfirmasi, lalu Kirim.');
+    note('Mengisi otomatis…');
+    // urutan penting: Wilayah → Kategori (memuat daftar Jenis) → Jenis (memuat Alasan & memicu cek NIK) → Alasan → Jabatan
+    setTs('wilayah', d.wilayah, 0, function(){
+      setTs('ktgr1', d.kategori, 0, function(){
+        var before = val('jenis');
+        setTs('jenis', d.jenis, 0, function(){
+          // Jenis sudah terpilih sebelumnya → cek NIK tidak terpicu otomatis, picu sekarang
+          if (before) $('d1').dispatchEvent(new Event('blur'));
+          setTs('d5', d.alasan, 0, function(){ afterLookup(d, 0); });
+        });
+      });
+    });
   };
   var last = null, reported = false;
   function compact(){
@@ -161,21 +188,20 @@ private fun formScript(prefillNik: String): String = """
     if (PRE_NIK && !$('d1').value) setVal($('d1'), PRE_NIK);
     document.addEventListener('focusout', function(e){ if (e.target && e.target.id === 'd1') setTimeout(ask, 50); }, true);
     $('jenis').addEventListener('change', function(){
-      if (($('d1').value || '').trim()) { $('d1').dispatchEvent(new Event('blur')); asked = ''; setTimeout(ask, 50); }
+      if (val('d1')) $('d1').dispatchEvent(new Event('blur'));
     });
     $('btnSubmit').addEventListener('click', function(){
-      last = { nik: ($('d1').value || '').trim(), nama: ($('d2').value || '').trim(),
-               kategori: (ts('ktgr1') && ts('ktgr1').getValue()) || '' };
+      last = { nik: val('d1'), nama: val('d2'), kategori: val('ktgr1'), wilayah: val('wilayah') };
       reported = false;
     }, true);
     new MutationObserver(function(){
       if (reported || !last) return;
       var title = document.querySelector('.swal2-title');
       if (title && /berhasil/i.test(title.textContent || '') && document.querySelector('.swal2-icon-success')) {
-        reported = true; post({type:'done', nik:last.nik, nama:last.nama, kategori:last.kategori});
+        reported = true; post({type:'done', nik:last.nik, nama:last.nama, kategori:last.kategori, wilayah:last.wilayah});
       }
     }).observe(document.documentElement, {childList:true, subtree:true});
-    if (PRE_NIK) note('NIK ' + PRE_NIK + ' sudah diisi. Pilih Wilayah, Kategori & Jenis Karyawan, sisanya terisi otomatis.');
+    if (PRE_NIK) setTimeout(ask, 300);
     return true;
   }
   var timer = setInterval(function(){ if (start()) clearInterval(timer); }, 300);
@@ -183,18 +209,44 @@ private fun formScript(prefillNik: String): String = """
 })();
 """
 
-/** Data isian untuk NIK: dari data karyawan di aplikasi + pengaturan PIC. */
+/** Wilayah form dari provinsi/kota cabang (disimpulkan dari riwayat pengajuan di tab Resign). */
+fun wilayahFor(province: String, city: String): String {
+    val p = province.uppercase(); val c = city.uppercase()
+    return when {
+        p.contains("JAKARTA") || p == "BANTEN" -> "Jabodetabek"
+        p == "JAWA BARAT" && listOf("BEKASI", "BOGOR", "DEPOK").any { c.contains(it) } -> "Jabodetabek"
+        p == "JAWA BARAT" -> "Jawa Barat"
+        p == "JAWA TENGAH" || p.contains("YOGYAKARTA") -> "Jawa Tengah"
+        p == "JAWA TIMUR" || p == "BALI" -> "Jawa Timur - Bali"
+        p.startsWith("SUMATERA") || p.contains("ACEH") || p.contains("RIAU") || p in setOf("JAMBI", "BENGKULU", "LAMPUNG") ||
+            p.contains("BANGKA") -> "Sumatera"
+        p.startsWith("KALIMANTAN") -> "Kalimantan"
+        p.startsWith("SULAWESI") || p == "GORONTALO" -> "Sulawesi"
+        p.startsWith("MALUKU") || p.contains("PAPUA") || p.startsWith("NUSA TENGGARA") -> "Indonesia Timur"
+        else -> ""
+    }
+}
+
+/** FPTKME / FPTKDE → Freelance OS, selain itu → Kemitraan OS. Kategori selalu Mitra Subcon. */
+fun jenisFor(fptkId: String): String {
+    val f = fptkId.uppercase()
+    return if (f.startsWith("FPTKME") || f.startsWith("FPTKDE")) "Freelance OS" else "Kemitraan OS"
+}
+
+/** Data isian untuk NIK: dari data karyawan di aplikasi + pengaturan. */
 private fun fillData(vm: HrViewModel, s: NonaktifSettings, nik: String): JSONObject {
     val e = vm.employees.value.firstOrNull { it.nik.equals(nik, true) }
-    val resign = e?.resignDate.orEmpty().take(10).takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
-    val tanggal = resign ?: (if (s.tanggal == "yesterday") LocalDate.now().minusDays(1) else LocalDate.now()).toString()
-    val pengganti = e?.raw?.str("replace_by_name").orEmpty()
+    val wilayah = e?.let { s.wilayahLearned(it.branch).ifBlank { wilayahFor(it.province, it.city) } }.orEmpty()
     return JSONObject()
         .put("type", "fill").put("nik", nik)
+        .put("wilayah", wilayah)
+        .put("kategori", "Mitra Subcon")
+        .put("jenis", jenisFor(e?.fptkId.orEmpty()))
+        .put("jabatan", e?.position.orEmpty())
         .put("hp", normalizeHp(e?.phone.orEmpty()))
-        .put("tanggal", tanggal)
+        .put("tanggal", LocalDate.now().minusDays(1).toString()) // backdate 1 hari dari tanggal input
         .put("alasan", s.alasan)
-        .put("ket", if (pengganti.isNotBlank()) "Digantikan oleh $pengganti" else "")
+        .put("ket", s.keterangan)
         .put("picNik", s.picNik).put("picHp", s.picHp)
 }
 
@@ -226,7 +278,7 @@ fun NonaktifFormPage(
 
     Column(Modifier.fillMaxSize()) {
         Text(
-            if (supported) "Isi Wilayah, Kategori, Jenis & NIK · sisanya otomatis"
+            if (supported) "Isi NIK lalu tap di luar kotak · semua kolom lain terisi otomatis"
             else "Isi otomatis tidak tersedia: perbarui \"Android System WebView\" di Play Store.",
             style = MaterialTheme.typography.labelSmall, color = if (supported) Muted else Warn, maxLines = 1,
             modifier = Modifier.fillMaxWidth().background(Color(0xFFF4F5F7)).padding(horizontal = 12.dp, vertical = 4.dp),
@@ -251,6 +303,10 @@ fun NonaktifFormPage(
                                 "nik" -> if (nik.isNotBlank()) reply.postMessage(fillData(vm, prefs, nik).toString())
                                 "done" -> if (nik.isNotBlank()) {
                                     prefs.addSubmitted(nik, m.optString("nama"), m.optString("kategori"))
+                                    // ingat wilayah yang dipakai untuk cabang karyawan ini (kalau Anda mengoreksinya)
+                                    vm.employees.value.firstOrNull { it.nik.equals(nik, true) }?.let { emp ->
+                                        prefs.learnWilayah(emp.branch, m.optString("wilayah"))
+                                    }
                                     onSubmitted(nik)
                                 }
                             }

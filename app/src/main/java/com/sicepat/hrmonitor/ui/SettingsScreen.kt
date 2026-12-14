@@ -37,8 +37,8 @@ fun SettingsScreen(settings: KandidatSettings, nonaktif: NonaktifSettings, onDon
     var picNik by remember { mutableStateOf(nonaktif.picNik) }
     var picHp by remember { mutableStateOf(nonaktif.picHp) }
     var alasan by remember { mutableStateOf(nonaktif.alasan) }
-    var tanggal by remember { mutableStateOf(nonaktif.tanggal) }
-    fun saveNonaktif() { nonaktif.picNik = picNik; nonaktif.picHp = picHp; nonaktif.alasan = alasan.ifBlank { "Replacement" }; nonaktif.tanggal = tanggal }
+    var ket by remember { mutableStateOf(nonaktif.keterangan) }
+    fun saveNonaktif() { nonaktif.picNik = picNik; nonaktif.picHp = picHp; nonaktif.alasan = alasan.ifBlank { "Replacement" }; nonaktif.keterangan = ket }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -96,11 +96,12 @@ fun SettingsScreen(settings: KandidatSettings, nonaktif: NonaktifSettings, onDon
             value = alasan, onValueChange = { alasan = it }, singleLine = true,
             label = { Text("Alasan bawaan (harus sama dengan pilihan di form)") }, modifier = Modifier.fillMaxWidth(),
         )
-        Text("Tanggal resign bawaan (jika tidak ada di data karyawan)", style = MaterialTheme.typography.bodySmall, color = Muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Hari ini", tanggal == "today") { tanggal = "today" }
-            Chip("Kemarin", tanggal == "yesterday") { tanggal = "yesterday" }
-        }
+        OutlinedTextField(
+            value = ket, onValueChange = { ket = it },
+            label = { Text("Keterangan lainnya") }, modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Otomatis: Kategori Mitra Subcon · Jenis Kemitraan OS (Freelance OS untuk FPTKME/FPTKDE) · Wilayah dari provinsi cabang · Tanggal resign = kemarin",
+            style = MaterialTheme.typography.bodySmall, color = Muted)
         Button(onClick = { saveNonaktif(); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Simpan pengaturan penonaktifan") }
     }
 }
