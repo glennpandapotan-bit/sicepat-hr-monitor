@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -42,6 +43,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.sicepat.hrmonitor.data.HrViewModel
 import com.sicepat.hrmonitor.data.SiteBridge
+
+/** Form Penonaktifan Karyawan/Mitra/Agent (Apps Script di Portal E-Ticketing HC, Google Sites). */
+const val FORM_NONAKTIF_URL =
+    "https://script.google.com/macros/s/AKfycby3f6TbsomzeBpEriNaQ2r-sVxMLt6GEUfQmY5SY934Q_z0L9sdfGOZLscW1ph-C5kRhg/exec"
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector, val title: String)
 
@@ -103,6 +108,7 @@ fun App(vm: HrViewModel) {
                                 route.startsWith("employee/") -> "Detail Karyawan"
                                 route.startsWith("official") -> "Input karyawan"
                                 route == "settings" -> "Pengaturan"
+                                route.startsWith("nonaktif") -> "Penonaktifan Karyawan/Mitra"
                                 else -> "SiCepat HR"
                             }
                         )
@@ -122,6 +128,9 @@ fun App(vm: HrViewModel) {
                                 else -> vm.refresh("fptk")
                             }
                         }) { Icon(Icons.Default.Refresh, "Muat ulang") }
+                        if (!needLogin && tab != null) IconButton(onClick = { nav.navigate("nonaktif") }) {
+                            Icon(Icons.Default.PersonRemove, "Form penonaktifan karyawan/mitra")
+                        }
                         if (!needLogin && tab != null) IconButton(onClick = { nav.navigate("settings") }) {
                             Icon(Icons.Default.Settings, "Pengaturan")
                         }
@@ -181,11 +190,20 @@ fun App(vm: HrViewModel) {
                             )
                         }
                         composable("employee/{id}") { e ->
-                            EmployeeDetailScreen(vm, e.arguments?.getString("id").orEmpty()) { id ->
-                                nav.navigate("fptk/${Uri.encode(id)}")
-                            }
+                            EmployeeDetailScreen(
+                                vm, e.arguments?.getString("id").orEmpty(),
+                                onFptk = { id -> nav.navigate("fptk/${Uri.encode(id)}") },
+                                onNonaktif = { nav.navigate("nonaktif") },
+                            )
                         }
                         composable("kandidat") { KandidatScreen(vm) { nav.navigate("settings") } }
+                        composable("nonaktif") {
+                            OfficialPage(
+                                url = FORM_NONAKTIF_URL,
+                                note = "Form resmi Portal E-Ticketing HC. Kategori: In House = Karyawan SEI, Magang · Subcon = OS Reguler, Freelance IT, Agent/Super Agent/CKL/Ritase · Mitra In House = Freelance SEI, Mitra · Mitra Subcon = Freelance OS, Mitra. Tekan ← untuk kembali.",
+                                onClose = { nav.popBackStack() },
+                            )
+                        }
                         composable("settings") { SettingsScreen(kandidat) { nav.popBackStack(); vm.refreshKandidat() } }
                         composable("official/{fptk}") { e ->
                             val id = e.arguments?.getString("fptk").orEmpty()
