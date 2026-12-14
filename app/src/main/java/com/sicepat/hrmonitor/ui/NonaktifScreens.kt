@@ -117,14 +117,26 @@ private fun formScript(prefillNik: String): String = """
     post({type:'nik', nik:nik, kategori:(ts('ktgr1') && ts('ktgr1').getValue()) || ''});
   }
   function val(id){ return (($(id) || {}).value || '').trim(); }
-  /** Setelah Jenis dipilih, form mengosongkan Nama & Jabatan lalu mencarinya lagi dari NIK. Tunggu hasilnya. */
+  /**
+   * Setelah Jenis dipilih, form mengosongkan Nama & Jabatan lalu mencarinya lagi dari NIK di sistem HR.
+   * Tunggu hasilnya; kalau NIK tidak ditemukan di sana (Nama tetap kosong & Jabatan bisa dipilih),
+   * isi Nama & Jabatan dari data karyawan di aplikasi.
+   */
   function afterLookup(d, tries){
     var tj = ts('d3');
-    if (!val('d2') && (tries || 0) < 25) { setTimeout(function(){ afterLookup(d, (tries || 0) + 1); }, 400); return; }
-    if (tj && !tj.getValue() && d.jabatan) setTs('d3', d.jabatan, 0, function(ok){ report(d, ok ? 'Jabatan' : ''); });
-    else report(d, tj && tj.getValue() ? 'Jabatan' : '');
+    var loading = $('loadingNik') && !$('loadingNik').classList.contains('d-none');
+    if (!val('d2') && (loading || (tries || 0) < 12) && (tries || 0) < 40) {
+      setTimeout(function(){ afterLookup(d, (tries || 0) + 1); }, 500); return;
+    }
+    if (!val('d2') && d.nama) { $('d2').readOnly = false; setVal($('d2'), d.nama); }
+    if (tj && !tj.getValue() && d.jabatan) {
+      if (tj.isDisabled) tj.enable();
+      setTs('d3', d.jabatan, 0, function(){ report(d); });
+    } else report(d);
   }
-  function report(d, extra){
+  /** Picu pencarian NIK milik form (Nama & Jabatan dari sistem HR). */
+  function lookup(){ var el = $('d1'); if (el && val('d1')) { el.dispatchEvent(new Event('blur')); } }
+  function report(d){
     var miss = [];
     if (!val('wilayah')) miss.push('Wilayah');
     if (!val('jenis')) miss.push('Jenis Karyawan');
@@ -146,11 +158,13 @@ private fun formScript(prefillNik: String): String = """
     // urutan penting: Wilayah → Kategori (memuat daftar Jenis) → Jenis (memuat Alasan & memicu cek NIK) → Alasan → Jabatan
     setTs('wilayah', d.wilayah, 0, function(){
       setTs('ktgr1', d.kategori, 0, function(){
-        var before = val('jenis');
         setTs('jenis', d.jenis, 0, function(){
-          // Jenis sudah terpilih sebelumnya → cek NIK tidak terpicu otomatis, picu sekarang
-          if (before) $('d1').dispatchEvent(new Event('blur'));
-          setTs('d5', d.alasan, 0, function(){ afterLookup(d, 0); });
+          // Form mengosongkan Nama & Jabatan saat Jenis berubah; beri jeda lalu picu cek NIK sekali lagi
+          setTimeout(function(){
+            lookup();
+            setTs('d5', d.alasan, 0, function(){});
+            setTimeout(function(){ afterLookup(d, 0); }, 600);
+          }, 400);
         });
       });
     });
@@ -187,9 +201,7 @@ private fun formScript(prefillNik: String): String = """
     });
     if (PRE_NIK && !$('d1').value) setVal($('d1'), PRE_NIK);
     document.addEventListener('focusout', function(e){ if (e.target && e.target.id === 'd1') setTimeout(ask, 50); }, true);
-    $('jenis').addEventListener('change', function(){
-      if (val('d1')) $('d1').dispatchEvent(new Event('blur'));
-    });
+    $('jenis').addEventListener('change', function(){ setTimeout(lookup, 200); });
     $('btnSubmit').addEventListener('click', function(){
       last = { nik: val('d1'), nama: val('d2'), kategori: val('ktgr1'), wilayah: val('wilayah') };
       reported = false;
@@ -242,6 +254,7 @@ private fun fillData(vm: HrViewModel, s: NonaktifSettings, nik: String): JSONObj
         .put("wilayah", wilayah)
         .put("kategori", "Mitra Subcon")
         .put("jenis", jenisFor(e?.fptkId.orEmpty()))
+        .put("nama", e?.name.orEmpty().trim())
         .put("jabatan", e?.position.orEmpty())
         .put("hp", normalizeHp(e?.phone.orEmpty()))
         .put("tanggal", LocalDate.now().minusDays(1).toString()) // backdate 1 hari dari tanggal input
