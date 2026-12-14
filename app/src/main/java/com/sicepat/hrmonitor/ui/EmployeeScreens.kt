@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -134,7 +135,7 @@ private fun EmployeeCard(e: Employee, onClick: () -> Unit) {
 }
 
 @Composable
-fun EmployeeDetailScreen(vm: HrViewModel, id: String, onFptk: (String) -> Unit) {
+fun EmployeeDetailScreen(vm: HrViewModel, id: String, onFptk: (String) -> Unit, onNonaktif: () -> Unit = {}) {
     val list by vm.employees.collectAsState()
     val fptkList by vm.fptk.collectAsState()
     // karyawan bisa dibuka dari daftar karyawan atau dari detail FPTK
@@ -155,6 +156,19 @@ fun EmployeeDetailScreen(vm: HrViewModel, id: String, onFptk: (String) -> Unit) 
                     Badge(if (e.sunfish) "Sunfish ✓" else "Belum Sunfish", if (e.sunfish) Ok else Bad)
                     if (e.verified) Badge("Terverifikasi", Info)
                     if (e.replacement) Badge("Replacement", Purple)
+                }
+                if (e.active) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = {
+                        // Form penonaktifan ada di halaman lain (Apps Script), jadi data disalin agar tinggal ditempel
+                        val teks = listOf(e.name, e.nik, e.ktp, e.position, e.branch).filter { it.isNotBlank() }.joinToString(" · ")
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Data karyawan", teks))
+                        android.widget.Toast.makeText(ctx, "Nama, NIK & cabang disalin. Tempel di form penonaktifan.", android.widget.Toast.LENGTH_LONG).show()
+                        onNonaktif()
+                    }) {
+                        Icon(Icons.Default.PersonRemove, null); Spacer(Modifier.width(6.dp)); Text("Ajukan penonaktifan")
+                    }
                 }
                 if (phone.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
