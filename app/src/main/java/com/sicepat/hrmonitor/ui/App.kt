@@ -69,6 +69,7 @@ fun App(vm: HrViewModel) {
     val tab = TABS.firstOrNull { it.route == route }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val kandidat = androidx.compose.runtime.remember { com.sicepat.hrmonitor.data.KandidatSettings(ctx.applicationContext) }
+    val nonaktif = androidx.compose.runtime.remember { com.sicepat.hrmonitor.data.NonaktifSettings(ctx.applicationContext) }
 
     fun go(r: String) = nav.navigate(r) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -108,7 +109,8 @@ fun App(vm: HrViewModel) {
                                 route.startsWith("employee/") -> "Detail Karyawan"
                                 route.startsWith("official") -> "Input karyawan"
                                 route == "settings" -> "Pengaturan"
-                                route.startsWith("nonaktif") -> "Penonaktifan Karyawan/Mitra"
+                                route.startsWith("nonaktifForm") -> "Form Penonaktifan"
+                                route.startsWith("nonaktif") -> "Status Penonaktifan"
                                 else -> "SiCepat HR"
                             }
                         )
@@ -193,18 +195,30 @@ fun App(vm: HrViewModel) {
                             EmployeeDetailScreen(
                                 vm, e.arguments?.getString("id").orEmpty(),
                                 onFptk = { id -> nav.navigate("fptk/${Uri.encode(id)}") },
-                                onNonaktif = { nav.navigate("nonaktif") },
+                                onNonaktif = { nik -> nav.navigate("nonaktifForm?nik=${Uri.encode(nik)}") },
                             )
                         }
                         composable("kandidat") { KandidatScreen(vm) { nav.navigate("settings") } }
                         composable("nonaktif") {
-                            OfficialPage(
-                                url = FORM_NONAKTIF_URL,
-                                note = "Form resmi Portal E-Ticketing HC. Kategori: In House = Karyawan SEI, Magang · Subcon = OS Reguler, Freelance IT, Agent/Super Agent/CKL/Ritase · Mitra In House = Freelance SEI, Mitra · Mitra Subcon = Freelance OS, Mitra. Tekan ← untuk kembali.",
+                            NonaktifStatusScreen(
+                                kandidat, nonaktif,
+                                onAjukan = { nav.navigate("nonaktifForm?nik=") },
+                                onOpenSettings = { nav.navigate("settings") },
+                            )
+                        }
+                        composable(
+                            "nonaktifForm?nik={nik}",
+                            arguments = listOf(androidx.navigation.navArgument("nik") { defaultValue = "" }),
+                        ) { e ->
+                            NonaktifFormPage(
+                                vm, nonaktif, e.arguments?.getString("nik").orEmpty(),
+                                onSubmitted = { nik ->
+                                    android.widget.Toast.makeText(ctx, "Pengajuan $nik tercatat. Pantau statusnya di Status Penonaktifan.", android.widget.Toast.LENGTH_LONG).show()
+                                },
                                 onClose = { nav.popBackStack() },
                             )
                         }
-                        composable("settings") { SettingsScreen(kandidat) { nav.popBackStack(); vm.refreshKandidat() } }
+                        composable("settings") { SettingsScreen(kandidat, nonaktif) { nav.popBackStack(); vm.refreshKandidat() } }
                         composable("official/{fptk}") { e ->
                             val id = e.arguments?.getString("fptk").orEmpty()
                             val baseline = androidx.compose.runtime.remember(id) { vm.employeeIds(id) }

@@ -169,7 +169,7 @@ object KandidatApi {
         return DocFile(j.optString("name", "file"), j.optString("mime", "application/octet-stream"), bytes)
     }
 
-    private suspend fun get(s: KandidatSettings, params: Map<String, String?>, readTimeoutMs: Int = 60_000): JSONObject =
+    internal suspend fun get(s: KandidatSettings, params: Map<String, String?>, readTimeoutMs: Int = 60_000): JSONObject =
         withContext(Dispatchers.IO) {
             val query = buildString {
                 append("token=").append(URLEncoder.encode(s.token, "UTF-8"))
