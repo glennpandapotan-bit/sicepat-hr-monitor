@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +62,33 @@ private const val MOBILE_CSS_JS = """
   `;
   var st = document.createElement('style'); st.id = 'hr-mobile-css'; st.textContent = css;
   (document.head || document.documentElement).appendChild(st);
+})();
+"""
+
+/** Halaman login SSO dibuat ringkas untuk HP: header, jarak & footer dikecilkan supaya form langsung terlihat. */
+private const val SSO_COMPACT_JS = """
+(function(){
+  if (document.getElementById('hr-sso-css')) return;
+  var css = `
+    .login-img-container, .login-form .footer { display: none !important; }
+    .core-layout__viewport, .grid, .login-form, .form-detail { min-height: 0 !important; height: auto !important; }
+    .login-form { padding: 0 !important; }
+    .login-form .header { height: auto !important; min-height: 0 !important; padding: 10px 16px !important; margin: 0 !important; }
+    .login-form .header .logo { height: 22px !important; width: auto !important; }
+    .form-detail { padding: 8px 16px 16px !important; margin: 0 !important; justify-content: flex-start !important; align-items: stretch !important; }
+    .form-detail .form { width: 100% !important; max-width: 100% !important; padding: 0 !important; }
+    .form-detail h1, .form-detail h2, .form-detail h3 { font-size: 20px !important; margin: 4px 0 2px !important; line-height: 1.2 !important; }
+    .form-detail p { margin: 0 0 8px !important; font-size: 12px !important; }
+    .form-detail label { margin: 8px 0 4px !important; }
+    .form-detail input { min-height: 40px !important; }
+    .form-detail button { margin-top: 12px !important; }
+  `;
+  var st = document.createElement('style'); st.id = 'hr-sso-css'; st.textContent = css;
+  (document.head || document.documentElement).appendChild(st);
+  // pastikan kolom yang sedang diketik tetap terlihat di atas keyboard
+  document.addEventListener('focusin', function(e){
+    var t = e.target; if (t && t.scrollIntoView) setTimeout(function(){ t.scrollIntoView({block:'center'}); }, 300);
+  });
 })();
 """
 
@@ -136,26 +164,25 @@ fun OfficialPage(
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        if (note != null) {
-            Text(note, style = MaterialTheme.typography.bodySmall, color = Muted,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-        }
-        if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-        // Baris diagnosa: alamat yang sedang dibuka + error terakhir
+        // Satu baris ringkas: catatan + tombol muat ulang. Detail alamat/error hanya muncul jika ada masalah.
         Row(
             Modifier.fillMaxWidth().background(if (problem != null) Color(0xFFFEF3C7) else Color(0xFFF4F5F7))
-                .padding(start = 16.dp, end = 4.dp),
+                .padding(start = 12.dp, end = 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                Text(
-                    if (current.isBlank()) "Memulai…" else "Memuat: $current ($progress%)",
-                    style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1,
-                )
-                problem?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFF92400E), maxLines = 3) }
+            Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 2)
+                problem?.let {
+                    Text("$it · $current", style = MaterialTheme.typography.labelSmall, color = Color(0xFF92400E), maxLines = 3)
+                }
             }
-            TextButton(onClick = { problem = null; webView?.reload() }) { Text("Muat ulang") }
+            TextButton(
+                onClick = { problem = null; webView?.reload() },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.height(32.dp),
+            ) { Text("Muat ulang", style = MaterialTheme.typography.labelSmall) }
         }
+        if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -196,6 +223,7 @@ fun OfficialPage(
                         }
                         override fun onPageFinished(view: WebView, u: String) {
                             CookieManager.getInstance().flush()
+                            if (Uri.parse(u).host.orEmpty().contains("sso.sicepat.com")) view.evaluateJavascript(SSO_COMPACT_JS, null)
                             if (mobileForm && Uri.parse(u).host == "hr-external.sicepat.com") {
                                 view.evaluateJavascript(MOBILE_CSS_JS, null)
                                 if (Uri.parse(u).path.orEmpty().startsWith("/fptk/input-employees")) {
@@ -259,7 +287,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
     var sawLogin by remember { mutableStateOf(false) }
     OfficialPage(
         url = SiteBridge.BASE + "/dashboard",
-        note = "Login dengan akun SSO SiCepat Anda. Password hanya diketik di halaman resmi SiCepat dan tidak disimpan aplikasi.",
+        note = "Login SSO SiCepat · password tidak disimpan aplikasi",
         onUrl = { u ->
             val uri = Uri.parse(u)
             val host = uri.host.orEmpty()

@@ -12,6 +12,7 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -127,8 +129,35 @@ private fun formScript(prefillNik: String): String = """
       'Tinggal lampirkan dokumen, centang konfirmasi, lalu Kirim.');
   };
   var last = null, reported = false;
+  function compact(){
+    if ($('hr-compact')) return;
+    var st = document.createElement('style'); st.id = 'hr-compact';
+    st.textContent = [
+      'body{padding:0!important;min-height:0!important;background:#fff!important}',
+      '.form-container{max-width:100%!important;border-radius:0!important;box-shadow:none!important}',
+      '.form-header{padding:8px 12px!important}',
+      '.header-left{gap:8px!important}',
+      '.header-icon-box{width:30px!important;height:30px!important;border-radius:8px!important}',
+      '.header-icon-box i{font-size:15px!important}',
+      '.header-text h4{font-size:12px!important;margin:0!important}',
+      '.header-text p,.header-text small,.header-text span{display:none!important}',
+      '.btn-refresh{padding:4px 8px!important;font-size:11px!important}',
+      '.form-body{padding:2px 12px 14px!important}',
+      '.form-label{margin-top:10px!important;margin-bottom:4px!important;font-size:12px!important}',
+      '.form-control,.ts-control{padding:7px 10px!important;font-size:14px!important;min-height:0!important}',
+      'textarea.form-control{height:52px!important;min-height:52px!important}',
+      '.pic-wrapper{padding:8px 10px!important;margin-top:12px!important}',
+      '.pic-title{font-size:13px!important}',
+      '.btn-submit{padding:10px!important;margin-top:12px!important}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+  }
   function start(){
     if (!$('d1') || !$('btnSubmit') || !document.body) return false;
+    compact();
+    document.addEventListener('focusin', function(e){
+      var t = e.target; if (t && t.scrollIntoView && /INPUT|TEXTAREA/.test(t.tagName)) setTimeout(function(){ t.scrollIntoView({block:'center'}); }, 350);
+    });
     if (PRE_NIK && !$('d1').value) setVal($('d1'), PRE_NIK);
     document.addEventListener('focusout', function(e){ if (e.target && e.target.id === 'd1') setTimeout(ask, 50); }, true);
     $('jenis').addEventListener('change', function(){
@@ -197,11 +226,10 @@ fun NonaktifFormPage(
 
     Column(Modifier.fillMaxSize()) {
         Text(
-            if (supported) "Isi Wilayah, Kategori, Jenis Karyawan & NIK. Sisanya diisi otomatis oleh aplikasi; " +
-                "tinggal lampirkan dokumen, centang konfirmasi, lalu Kirim."
-            else "Isi otomatis tidak tersedia: perbarui \"Android System WebView\" di Play Store. Form tetap bisa diisi manual.",
-            style = MaterialTheme.typography.bodySmall, color = if (supported) Muted else Warn,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            if (supported) "Isi Wilayah, Kategori, Jenis & NIK · sisanya otomatis"
+            else "Isi otomatis tidak tersedia: perbarui \"Android System WebView\" di Play Store.",
+            style = MaterialTheme.typography.labelSmall, color = if (supported) Muted else Warn, maxLines = 1,
+            modifier = Modifier.fillMaxWidth().background(Color(0xFFF4F5F7)).padding(horizontal = 12.dp, vertical = 4.dp),
         )
         if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
         AndroidView(
@@ -230,6 +258,12 @@ fun NonaktifFormPage(
                         WebViewCompat.addDocumentStartJavaScript(this, formScript(prefillNik), FORM_ORIGINS)
                     }
                     webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String) {
+                            // sembunyikan bilah "This application was created by a Google Apps Script user"
+                            if (Uri.parse(url).host == "script.google.com") view.evaluateJavascript(
+                                "(function(){var w=document.getElementById('warning');if(w){var r=w.closest('tr');(r||w).style.display='none';}})();", null,
+                            )
+                        }
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             val u = request.url
                             if (u.scheme == "https" && isFormHost(u.host.orEmpty())) return false
@@ -313,9 +347,9 @@ fun NonaktifStatusScreen(
     val waitCount = mineRows.count { it.second == null || (it.second?.done != true && it.second?.rejected != true) }
     val rejCount = mineRows.count { it.second?.rejected == true }
 
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Button(onClick = onAjukan, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onAjukan, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
                 Icon(Icons.Default.PersonRemove, null); Spacer(Modifier.width(8.dp)); Text("Ajukan penonaktifan")
             }
         }
@@ -370,7 +404,7 @@ private fun ResignItem(
     notFoundText: String = "Belum tercatat", onRemove: (() -> Unit)? = null,
 ) {
     val color = when { row == null -> Slate; row.done -> Ok; row.rejected -> Bad; else -> Warn }
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(nama.ifBlank { nik }, fontWeight = FontWeight.SemiBold)
             Text(listOf(nik, detail).filter { it.isNotBlank() }.joinToString(" · "), color = Muted,
