@@ -5,6 +5,8 @@ import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material.icons.Icons
@@ -59,7 +61,7 @@ private val TABS = listOf(
     Tab("kandidat", "Kandidat", Icons.Default.PersonSearch, "Database Kandidat"),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun App(vm: HrViewModel) {
     val nav = rememberNavController()
@@ -158,7 +160,8 @@ fun App(vm: HrViewModel) {
                 }
             },
         ) { pad ->
-            Box(Modifier.padding(pad)) {
+            // imePadding: konten (termasuk halaman login) naik di atas keyboard, tidak tertutup
+            Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding()) {
                 if (watching != null) {
                     androidx.compose.material3.Surface(
                         color = Color(0xFFEFF6FF), modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(8.dp)
