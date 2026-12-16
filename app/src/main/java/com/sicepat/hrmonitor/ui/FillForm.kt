@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material3.AlertDialog
@@ -39,6 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sicepat.hrmonitor.data.CheckLevel
+import com.sicepat.hrmonitor.data.CheckedDoc
+import com.sicepat.hrmonitor.data.DocCheck
+import com.sicepat.hrmonitor.data.DocCheckResult
 import com.sicepat.hrmonitor.data.Kandidat
 import com.sicepat.hrmonitor.data.KandidatApi
 import com.sicepat.hrmonitor.data.KandidatSettings
@@ -250,6 +256,38 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
     var progress by remember { mutableStateOf<String?>(null) }
     var uploadReport by remember { mutableStateOf<List<String>?>(null) }
 
+    var review by remember { mutableStateOf<List<ReviewDoc>?>(null) }
+
+    /** Simpan foto yang dipakai ke cache lalu siapkan tombol hijau "Unggah …". */
+    fun prepareUpload(k: Kandidat, docs: List<ReviewDoc>) {
+        val w = webView ?: return
+        val ctx = w.context
+        val report = mutableListOf<String>()
+        val ready = mutableListOf<UploadQueue.Item>()
+        val dir = java.io.File(ctx.cacheDir, "uploads").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        docs.forEach { d ->
+            val doc = d.doc
+            val r = d.checked.result
+            if (doc == null || d.use != true) { report += "✗ ${d.title}: dilewati, unggah manual bila perlu"; return@forEach }
+            try {
+                val safe = (DOC_NAMES[d.label] ?: d.label).replace(Regex("[^A-Za-z0-9]+"), "_") + "_" + k.ktp + "." +
+                    doc.name.substringAfterLast('.', "jpg").take(4)
+                val f = java.io.File(dir, safe).apply { writeBytes(doc.bytes) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                ready += UploadQueue.Item(d.label, d.title, uri)
+                report += "${r.icon} ${d.title}: ${r.summary}"
+            } catch (e: Exception) {
+                report += "✗ ${d.title}: ${e.message}"
+            }
+        }
+        queue.start(ready)
+        queue.peek()?.let { first ->
+            w.evaluateJavascript(uploadButtonJs(first.label, "📎 Unggah ${first.title} (1/${queue.total})"), null)
+        }
+        uploadReport = report
+        busy = false
+    }
+
     fun runSearch(ktp: String?, q: String?) {
         busy = true
         scope.launch {
@@ -372,33 +410,38 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
         if (result.optBoolean("noForm") || k == null || k.documents.isEmpty() || webView == null) {
             busy = false; progress = null; uploadReport = emptyList(); return@LaunchedEffect
         }
-        val report = mutableListOf<String>()
-        val ready = mutableListOf<UploadQueue.Item>()
         val ctx = webView.context
-        val dir = java.io.File(ctx.cacheDir, "uploads").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val list = mutableListOf<ReviewDoc>()
         k.documents.forEachIndexed { i, (label, field) ->
             val nice = (DOC_NAMES[label] ?: label) + if (field == "Foto KTP" && label != "__KTP__") " (foto KTP)" else ""
-            progress = "Menyiapkan $nice (${i + 1}/${k.documents.size})…"
-            try {
-                val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    KandidatApi.shrinkImage(KandidatApi.file(settings, k.ktp, field))
-                }
-                val safe = (DOC_NAMES[label] ?: label).replace(Regex("[^A-Za-z0-9]+"), "_") + "_" + k.ktp + "." +
-                    doc.name.substringAfterLast('.', "jpg").take(4)
-                val f = java.io.File(dir, safe).apply { writeBytes(doc.bytes) }
-                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
-                ready += UploadQueue.Item(label, nice, uri)
-                report += "• $nice (${doc.bytes.size / 1024} KB) siap"
+            progress = "Mengambil & memeriksa $nice (${i + 1}/${k.documents.size})…"
+            list += try {
+                val original = KandidatApi.file(settings, k.ktp, field)
+                val checked = DocCheck.check(ctx, label, original, k)
+                ReviewDoc(label, nice, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { KandidatApi.shrinkImage(original) }, checked)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                report += "✗ $nice: ${e.message}"
+                ReviewDoc(label, nice, null, CheckedDoc(DocCheckResult(CheckLevel.BAD, listOf("foto gagal diambil: ${e.message}")), null))
             }
         }
-        queue.start(ready)
-        queue.peek()?.let { first ->
-            webView.evaluateJavascript(uploadButtonJs(first.label, "📎 Unggah ${first.title} (1/${queue.total})"), null)
-        }
-        uploadReport = report
-        busy = false; progress = null
+        progress = null
+        // Semua foto ✅ → langsung lanjut; ada ⚠️/❌ → pengguna memutuskan dulu
+        if (list.all { it.checked.result.level == CheckLevel.OK }) prepareUpload(k, list) else review = list
+    }
+
+    review?.let { list ->
+        val k = filling ?: return@let
+        DocReviewDialog(
+            docs = list,
+            recheck = { d, picked ->
+                val ctx = webView!!.context
+                val checked = DocCheck.check(ctx, d.label, picked, k)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { KandidatApi.shrinkImage(picked) } to checked
+            },
+            onCancel = { review = null; list.forEach { it.use = false }; prepareUpload(k, list) },
+            onContinue = { review = null; prepareUpload(k, list) },
+        )
     }
 
     progress?.let { p ->
@@ -418,7 +461,8 @@ fun FillFromResponses(webView: WebView?, settings: KandidatSettings, onOpenSetti
             title = { Text(if (r.optBoolean("noForm")) "Form belum terbuka" else "Form terisi") },
             text = {
                 Text(
-                    if (r.optBoolean("noForm")) "Buka dulu form Isi Data Karyawan (Tambah/Replace)."
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    text = if (r.optBoolean("noForm")) "Buka dulu form Isi Data Karyawan (Tambah/Replace)."
                     else buildString {
                         append("Terisi (${filled.size}): ${filled.joinToString(", ")}")
                         if (failed.isNotEmpty()) append("\n\nPerlu diisi manual: ${failed.joinToString(", ")}")
