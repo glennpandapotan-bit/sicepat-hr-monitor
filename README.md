@@ -26,6 +26,12 @@ Di bagian atas dashboard pilih **Otomatis: tiap 1 / 5 / 15 / 30 menit** (bawaan 
 Refresh hanya berjalan saat aplikasi terbuka di tab Dashboard. Saat aplikasi dibuka lagi
 setelah ditinggal, data langsung diperbarui.
 
+## Cek foto lampiran otomatis
+Saat **Isi dari Form Respon**, tiap foto diperiksa di HP (Google ML Kit, foto tidak dikirim ke layanan AI):
+blur/gelap/silau/terlalu kecil, jenis dokumen, dan kecocokan data (NIK, nama, tanggal lahir, No KK, SIM, rekening).
+Hasilnya ✅ / ⚠️ / ❌ dengan pilihan **Tetap pakai**, **Ganti foto**, atau **Lewati**. Aplikasi hanya memberi peringatan.
+Ambang blur dapat diubah di `data/DocRules.kt` (`BLUR_BAD`, `BLUR_WARN`).
+
 ## Download APK (dibuat otomatis oleh GitHub)
 Setiap ada perubahan di branch `main`, GitHub Actions membuat APK baru.
 Unduh versi terbaru dari halaman **Releases** repo ini → `SicepatHR-Monitor.apk`.
