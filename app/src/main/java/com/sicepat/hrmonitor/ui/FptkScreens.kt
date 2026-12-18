@@ -124,7 +124,11 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
     val f = list.firstOrNull { it.fptkId == fptkId }
     if (f == null) { EmptyState("FPTK tidak ditemukan"); return }
     var shareText by remember { mutableStateOf<String?>(null) }
+    var waMsgs by remember { mutableStateOf<List<com.sicepat.hrmonitor.data.WelcomeMsg>>(emptyList()) }
     shareText?.let { t -> ShareTextDialog("Format karyawan", t) { shareText = null } }
+    if (shareText == null) waMsgs.firstOrNull()?.let { m ->
+        WhatsAppTextDialog("Kirim ke ${m.name}", m.phone, m.text) { waMsgs = waMsgs.drop(1) }
+    }
 
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -222,7 +226,7 @@ fun FptkDetailScreen(vm: HrViewModel, fptkId: String, onInput: (String) -> Unit,
                         }
                         val st = e.str("status_employee").ifBlank { if (e.bool("is_registered_sunfish")) "REGISTERED" else "BELUM SUNFISH" }
                         Badge(st, if (e.bool("is_registered_sunfish")) Ok else Warn)
-                        androidx.compose.material3.IconButton(onClick = { shareText = com.sicepat.hrmonitor.data.formatEmployees(f, listOf(e)) }) {
+                        androidx.compose.material3.IconButton(onClick = { shareText = com.sicepat.hrmonitor.data.formatEmployees(f, listOf(e)); waMsgs = com.sicepat.hrmonitor.data.formatWelcome(f, listOf(e)) }) {
                             Icon(androidx.compose.material.icons.Icons.Default.Share, "Format")
                         }
                     }

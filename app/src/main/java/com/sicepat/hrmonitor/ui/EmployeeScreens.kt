@@ -171,7 +171,8 @@ fun EmployeeDetailScreen(vm: HrViewModel, id: String, onFptk: (String) -> Unit, 
                         }
                         OutlinedButton(onClick = {
                             val wa = phone.removePrefix("+").let { if (it.startsWith("0")) "62" + it.drop(1) else it }
-                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$wa")))
+                            val msg = com.sicepat.hrmonitor.data.loginTemplate(e.name.trim(), e.branch, e.nik.ifBlank { "(NIK belum terbit)" })
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$wa?text=" + Uri.encode(msg))))
                         }) {
                             Icon(Icons.AutoMirrored.Filled.Chat, null); Spacer(Modifier.width(6.dp)); Text("WhatsApp")
                         }
