@@ -2,6 +2,8 @@ package com.sicepat.hrmonitor.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -225,6 +227,50 @@ fun ShareTextDialog(title: String, text: String, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Karyawan", text))
+                android.widget.Toast.makeText(ctx, "Disalin", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text("Salin") }
+        },
+    )
+}
+
+/** Nomor HP → format wa.me (62…). Kosong bila tidak ada angka. */
+fun waNumber(phone: String): String =
+    phone.filter { it.isDigit() }.let { if (it.startsWith("0")) "62" + it.drop(1) else if (it.startsWith("8")) "62$it" else it }
+
+/** Dialog pesan dengan tombol Salin & WhatsApp yang langsung membuka chat nomor karyawan. */
+@Composable
+fun WhatsAppTextDialog(title: String, phone: String, text: String, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val wa = waNumber(phone)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text(if (wa.isNotBlank()) "WA: +$wa" else "Nomor HP tidak ada di SSO — gunakan Bagikan.", color = Muted)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val i = if (wa.isNotBlank())
+                    android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://wa.me/$wa?text=" + android.net.Uri.encode(text)))
+                else android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }, "Bagikan")
+                ctx.startActivity(i)
+            }) { Text(if (wa.isNotBlank()) "Kirim WA" else "Bagikan") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Pesan", text))
                 android.widget.Toast.makeText(ctx, "Disalin", android.widget.Toast.LENGTH_SHORT).show()
             }) { Text("Salin") }
         },

@@ -35,6 +35,35 @@ fun formatEmployees(f: Fptk, employees: List<JSONObject>): String =
         ).joinToString("\n")
     }
 
+/** Pesan untuk karyawan baru setelah KIRIM: nama, gerai, dan cara login GreatDay & TMS POD. */
+data class WelcomeMsg(val name: String, val phone: String, val text: String)
+
+fun formatWelcome(f: Fptk, employees: List<JSONObject>): List<WelcomeMsg> =
+    employees.map { e ->
+        val nik = e.str("nik").ifBlank { "(NIK belum terbit)" }
+        val nama = e.str("name").trim()
+        val gerai = e.str("branch.branch_name").ifBlank { f.branch }
+        """
+$nama
+$gerai
+* Cara login GREATDAY :
+1. Username : $nik
+2. PERUSAHAAN : PT Sicepat Ekspres Indonesia (ketik sicepat lalu ketika muncul di klik)
+3. PASSWORD : sicepat123 (Huruf kecil semua)
+
+* Cara login TMS POD :
+1.Masukan NIK KARYAWAN : $nik
+2.Masukan Password: *Password cek by email masing masing*
+
+Download 2 Aplikasi Di playstore:
+1. Sicepat POD
+2. Greatday 8
+
+*WAJIB ABSEN MASUK DAN PULANG BY GREATDAY 8, AGAR TIDAK SELISIH PEMBAYARAN*
+*ABSEN WAJIB DI HUB*
+""".trim().let { WelcomeMsg(nama, e.str("phone_number"), it) }
+    }
+
 class HrViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
@@ -67,6 +96,8 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ringkasan karyawan baru setelah KIRIM (format untuk dibagikan). */
     val submitted = MutableStateFlow<String?>(null)
+    /** Pesan login GreatDay & TMS POD untuk karyawan baru, tampil setelah dialog ringkasan ditutup. */
+    val welcome = MutableStateFlow<List<WelcomeMsg>>(emptyList())
     val watching = MutableStateFlow<String?>(null)
     private var watchJob: Job? = null
 
@@ -226,7 +257,7 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
                 if (fresh.all { it.str("nik").isNotBlank() }) break
             }
             watching.value = null
-            last?.let { (f, list) -> submitted.value = formatEmployees(f, list) }
+            last?.let { (f, list) -> welcome.value = formatWelcome(f, list); submitted.value = formatEmployees(f, list) }
         }
     }
 

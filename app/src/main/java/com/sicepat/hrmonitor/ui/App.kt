@@ -80,8 +80,12 @@ fun App(vm: HrViewModel) {
     }
 
     val submitted by vm.submitted.collectAsState()
+    val welcome by vm.welcome.collectAsState()
     val watching by vm.watching.collectAsState()
     submitted?.let { text -> ShareTextDialog("Karyawan berhasil dikirim", text) { vm.submitted.value = null } }
+    if (submitted == null) welcome.firstOrNull()?.let { m ->
+        WhatsAppTextDialog("Kirim ke ${m.name}", m.phone, m.text) { vm.welcome.value = welcome.drop(1) }
+    }
 
     Box(Modifier.fillMaxSize()) {
         // WebView tersembunyi pengambil data (harus menempel di layar agar JavaScript berjalan normal)
