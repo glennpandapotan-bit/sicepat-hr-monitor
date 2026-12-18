@@ -36,8 +36,10 @@ fun formatEmployees(f: Fptk, employees: List<JSONObject>): String =
     }
 
 /** Pesan untuk karyawan baru setelah KIRIM: nama, gerai, dan cara login GreatDay & TMS POD. */
-fun formatWelcome(f: Fptk, employees: List<JSONObject>): String =
-    employees.joinToString("\n\n────────────\n\n") { e ->
+data class WelcomeMsg(val name: String, val phone: String, val text: String)
+
+fun formatWelcome(f: Fptk, employees: List<JSONObject>): List<WelcomeMsg> =
+    employees.map { e ->
         val nik = e.str("nik").ifBlank { "(NIK belum terbit)" }
         val nama = e.str("name").trim()
         val gerai = e.str("branch.branch_name").ifBlank { f.branch }
@@ -59,7 +61,7 @@ Download 2 Aplikasi Di playstore:
 
 *WAJIB ABSEN MASUK DAN PULANG BY GREATDAY 8, AGAR TIDAK SELISIH PEMBAYARAN*
 *ABSEN WAJIB DI HUB*
-""".trim()
+""".trim().let { WelcomeMsg(nama, e.str("phone_number"), it) }
     }
 
 class HrViewModel(app: Application) : AndroidViewModel(app) {
@@ -95,7 +97,7 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
     /** Ringkasan karyawan baru setelah KIRIM (format untuk dibagikan). */
     val submitted = MutableStateFlow<String?>(null)
     /** Pesan login GreatDay & TMS POD untuk karyawan baru, tampil setelah dialog ringkasan ditutup. */
-    val welcome = MutableStateFlow<String?>(null)
+    val welcome = MutableStateFlow<List<WelcomeMsg>>(emptyList())
     val watching = MutableStateFlow<String?>(null)
     private var watchJob: Job? = null
 
