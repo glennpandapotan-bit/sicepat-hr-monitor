@@ -94,6 +94,8 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ringkasan karyawan baru setelah KIRIM (format untuk dibagikan). */
     val submitted = MutableStateFlow<String?>(null)
+    /** Pesan login GreatDay & TMS POD untuk karyawan baru, tampil setelah dialog ringkasan ditutup. */
+    val welcome = MutableStateFlow<String?>(null)
     val watching = MutableStateFlow<String?>(null)
     private var watchJob: Job? = null
 
@@ -253,7 +255,7 @@ class HrViewModel(app: Application) : AndroidViewModel(app) {
                 if (fresh.all { it.str("nik").isNotBlank() }) break
             }
             watching.value = null
-            last?.let { (f, list) -> submitted.value = formatWelcome(f, list) }
+            last?.let { (f, list) -> welcome.value = formatWelcome(f, list); submitted.value = formatEmployees(f, list) }
         }
     }
 
