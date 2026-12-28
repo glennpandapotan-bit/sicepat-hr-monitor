@@ -59,6 +59,21 @@ class LoginFailed(Exception):
     pass
 
 
+class Ditolak(RuntimeError):
+    """Server menolak akses (401/403/429). Tidak dicoba lagi di jalan yang sama."""
+
+
+def baca_json(resp):
+    """Isi JSON sebuah jawaban. Kalau bukan JSON, galatnya memuat kode status supaya penyebabnya terlihat di tab Log."""
+    if resp.status in (401, 403, 429):
+        raise Ditolak(f"server menolak ({resp.status})")
+    try:
+        return resp.json()
+    except Exception:
+        jenis = (resp.headers.get("content-type") or "tanpa jenis").split(";")[0]
+        raise RuntimeError(f"server menjawab {resp.status} {jenis}, bukan data") from None
+
+
 # ---------------------------------------------------------------- data helpers
 
 PII_TOKENS = {
@@ -289,11 +304,11 @@ def get_dashboard(page) -> dict:
             return route.continue_()
         try:
             resp = route.fetch()
-            body = resp.json()
+            body = baca_json(resp)
             result["data"] = body.get("data", body) if isinstance(body, dict) else body
             route.fulfill(response=resp)
         except Exception as e:
-            result["error"] = repr(e)
+            result["error"] = e
             route.continue_()
 
     pattern = re.compile(r"/v1/hr-external/dashboard(\?|$)")
@@ -306,7 +321,7 @@ def get_dashboard(page) -> dict:
     finally:
         page.unroute(pattern)
     if "error" in result:
-        raise RuntimeError(result["error"])
+        raise type(result["error"])(str(result["error"])) if isinstance(result["error"], Ditolak) else RuntimeError(str(result["error"])[:300])
     if "data" not in result:
         raise RuntimeError("data dashboard tidak dimuat dalam 60 detik")
     return flatten(result["data"])
@@ -330,7 +345,7 @@ def get_paged_list(page, path: str, api_fragment: str) -> list[dict]:
             for p in range(1, MAX_PAGES + 1):
                 url = with_params(req.url, limit=size, offset=len(records), page=p)
                 resp = route.fetch(url=url)
-                data = resp.json()
+                data = baca_json(resp)
                 chunk = find_records(data)
                 if total is None:
                     total = find_total(data)
@@ -345,7 +360,7 @@ def get_paged_list(page, path: str, api_fragment: str) -> list[dict]:
             result["records"] = records
             result["total"] = total
         except Exception as e:  # dicatat di Sheet, tidak di log publik
-            result["error"] = repr(e)
+            result["error"] = e
         route.continue_()
 
     pattern = re.compile(re.escape(api_fragment) + r"(\?|$)")
@@ -359,7 +374,7 @@ def get_paged_list(page, path: str, api_fragment: str) -> list[dict]:
         page.unroute(pattern)
 
     if "error" in result:
-        raise RuntimeError(f"{path}: {result['error']}")
+        raise (Ditolak if isinstance(result["error"], Ditolak) else RuntimeError)(f"{path}: {str(result['error'])[:300]}")
     if "records" not in result:
         raise RuntimeError(f"{path}: data tidak dimuat dalam 2 menit")
     recs = result["records"]
@@ -374,9 +389,12 @@ def get_attendance(page, days: list[date]) -> tuple[list[str], list[list]]:
     (Metabase membatasi 2.000 baris per query, jadi satu tanggal per query).
     """
     cards: list[dict] = []
+    tolak: list[int] = []
 
     def on_response(resp):
         u = resp.url
+        if "metabase" in u and "/embed/" in u and resp.status in (401, 403, 429):
+            tolak.append(resp.status)
         if "metabase" in u and "/api/embed/" in u and "/card/" in u:
             try:
                 j = resp.json()
@@ -409,6 +427,8 @@ def get_attendance(page, days: list[date]) -> tuple[list[str], list[list]]:
             match = None
             while time.time() < deadline and match is None:
                 page.wait_for_timeout(1000)
+                if tolak:   # tidak ada gunanya menunggu 90 detik
+                    raise Ditolak(f"report-attendance: server laporan SiCepat (Metabase) menolak ({tolak[0]})")
                 for d in cards:
                     names = [c.get("display_name") or c.get("name") or "" for c in d.get("cols", [])]
                     if not any(n.upper() == "KETERANGAN" for n in names):
@@ -478,6 +498,36 @@ def send(payload: dict) -> None:
 
 # ---------------------------------------------------------------- main
 
+JEDA_ULANG = (20, 60)       # detik menunggu sebelum putaran kedua dan ketiga
+BATAS_MULAI_ULANG = 400     # detik sejak mulai; sesudah ini tidak mengulang lagi (batas GitHub 12 menit)
+
+
+def jalankan(steps, simpan, tunggu, detik) -> dict[str, Exception]:
+    """
+    Menjalankan semua langkah, lalu mengulang yang gagal. SSO kadang menjawab kosong beberapa saat.
+    simpan(nama, hasil) dipanggil sekali per langkah yang berhasil. Mengembalikan langkah yang tetap gagal.
+    """
+    gagal: dict[str, Exception] = {}
+    for putaran in range(len(JEDA_ULANG) + 1):
+        sisa = [(n, f) for n, f in steps if putaran == 0 or n in gagal and not isinstance(gagal[n], Ditolak)]
+        if putaran and (not sisa or detik() + JEDA_ULANG[putaran - 1] > BATAS_MULAI_ULANG):
+            break
+        if putaran:
+            say(f"Mencoba lagi: {', '.join(n for n, _ in sisa)}")
+            tunggu(JEDA_ULANG[putaran - 1])
+        for n, f in sisa:
+            if putaran and detik() > BATAS_MULAI_ULANG:
+                break
+            try:
+                simpan(n, f())
+                gagal.pop(n, None)
+                say(f"{n}: selesai")
+            except Exception as e:
+                gagal[n] = e
+                say(f"{n}: gagal (detail di tab Log)")
+    return gagal
+
+
 def main() -> int:
     missing = [n for n, v in [("SICEPAT_USERNAME", USER), ("SICEPAT_PASSWORD", PASS),
                               ("SHEET_WEBHOOK_URL", WEBHOOK), ("SHEET_TOKEN", TOKEN)] if not v]
@@ -516,35 +566,35 @@ def main() -> int:
                 ("Karyawan OS", lambda: get_paged_list(page, "/input-employee/list", "/employee-fulfillment/employees")),
                 ("Kehadiran", lambda: get_attendance(page, att_days)),
             ]
-            for name, fn in steps:
-                try:
-                    res = fn()
-                    if name == "Dashboard":
-                        headers = ["Waktu (WIB)"] + list(res.keys())
-                        tables.append({"sheet": "Dashboard", "mode": "append",
-                                       "headers": headers, "rows": [[stamp] + [cell(v) for v in res.values()]]})
-                        log["detail"].append("Dashboard: 1")
-                    elif name == "Kehadiran":
-                        headers, rows = res
-                        tables.append({"sheet": "Kehadiran", "mode": "upsert", "key": "TANGGAL",
-                                       "keys": [d.strftime("%d-%m-%Y") for d in att_days],
-                                       "headers": headers, "rows": rows})
-                        log["detail"].append(f"Kehadiran: {len(att_days)} hari, {len(rows)} baris")
-                    else:
-                        if name == "FPTK":
-                            for f in res:   # kuota sebenarnya = jumlah man_power semua posisi
-                                pos = f.get("positions") or []
-                                f["quota"] = sum(int(p.get("man_power") or 0) for p in pos if isinstance(p, dict)) \
-                                    or f.get("required_man_power") or 0
-                                f["positions_names"] = ", ".join(str(p.get("name", "")) for p in pos if isinstance(p, dict))
-                        headers, rows = to_table(res)
-                        tables.append({"sheet": name, "mode": "replace", "headers": headers, "rows": rows})
-                        log["detail"].append(f"{name}: {len(rows)}")
-                    say(f"{name}: selesai")
-                except Exception as e:
-                    log["status"] = "SEBAGIAN"
-                    log["detail"].append(f"{name}: GAGAL - {repr(e)[:300]}")
-                    say(f"{name}: gagal (detail di tab Log)")
+
+            def simpan(name, res):
+                if name == "Dashboard":
+                    headers = ["Waktu (WIB)"] + list(res.keys())
+                    tables.append({"sheet": "Dashboard", "mode": "append",
+                                   "headers": headers, "rows": [[stamp] + [cell(v) for v in res.values()]]})
+                    log["detail"].append("Dashboard: 1")
+                elif name == "Kehadiran":
+                    headers, rows = res
+                    tables.append({"sheet": "Kehadiran", "mode": "upsert", "key": "TANGGAL",
+                                   "keys": [d.strftime("%d-%m-%Y") for d in att_days],
+                                   "headers": headers, "rows": rows})
+                    log["detail"].append(f"Kehadiran: {len(att_days)} hari, {len(rows)} baris")
+                else:
+                    if name == "FPTK":
+                        for f in res:   # kuota sebenarnya = jumlah man_power semua posisi
+                            pos = f.get("positions") or []
+                            f["quota"] = sum(int(p.get("man_power") or 0) for p in pos if isinstance(p, dict)) \
+                                or f.get("required_man_power") or 0
+                            f["positions_names"] = ", ".join(str(p.get("name", "")) for p in pos if isinstance(p, dict))
+                    headers, rows = to_table(res)
+                    tables.append({"sheet": name, "mode": "replace", "headers": headers, "rows": rows})
+                    log["detail"].append(f"{name}: {len(rows)}")
+
+            gagal = jalankan(steps, simpan, lambda d: page.wait_for_timeout(d * 1000),
+                             lambda: (datetime.now(WIB) - started).total_seconds())
+            for name, e in gagal.items():
+                log["status"] = "SEBAGIAN"
+                log["detail"].append(f"{name}: GAGAL - {repr(e)[:300]}")
         except LoginFailed as e:
             login_failed = True
             log["status"] = "LOGIN GAGAL"
